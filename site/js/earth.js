@@ -1631,15 +1631,16 @@ function placeTop(lat, lon, t) {
     if (d < 100 && (!best || d < best.d)) best = { d, km: r[1], h: r[0], sat: TOPS[i].sat, storm: c.name };
   });
   if (best) return best;
-  const S = placeSnap.data, v = S && Math.abs(S.hour - h) <= 0.5 ? AT.snapshotAt(S, lat, lon) : null;
+  const S = placeSnap.maps.get(h), v = S ? AT.snapshotAt(S, lat, lon) : null;
   if (v) return { ...v, h: S.hour, sat: null };
   return null;
 }
-const placeSnap = { data: null, asked: false };
+const placeSnap = { maps: new Map(), asked: new Set() };
 function placeTopText(lat, lon, t) {
   const v = placeTop(lat, lon, t), sel = st.sel && st.sel.type === 'place' ? st.sel : null;
   if (sel) sel.top = v && v.km ? v : null;
-  if (!placeSnap.asked) { placeSnap.asked = true; AT.snapshot().then((S) => { placeSnap.data = S; if (S && st.sel && st.sel.type === 'place') renderCard(); }); }
+  const hh = hourOf(t);
+  if (!placeSnap.asked.has(hh) && AT.topMapHours().includes(hh)) { placeSnap.asked.add(hh); AT.topMap(hh).then((S) => { if (!S) return; placeSnap.maps.set(hh, S); if (st.sel && st.sel.type === 'place') renderCard(); }); }
   if (!v) return '';
   const when = `${hhmm(T0 + v.h * 3600)} UTC`;
   if (v.km) return `a cloud top at <b>about ${v.km.toFixed(1)} km</b> (${when}; indirect: ${esc(AT.TOP_SOURCE[v.sat] || 'GOES ABI')} infrared and a model profile), `;
@@ -1732,6 +1733,28 @@ function cardCyclone(key) {
     <p class="note">Winds are as each agency gives them: JTWC and NHC average over 1 minute, the regional centres over 10 minutes (about 7–12% lower for the same storm). Positions and winds are analyses from satellite estimates, scatterometers and, in the Atlantic, aircraft. This page is not a warning service; follow the official agency. Tropical cyclones: GDACS (European Commission JRC, UN OCHA, UNOSAT); Joint Typhoon Warning Center; NOAA National Hurricane Center; IBTrACS v04r01 (NOAA NCEI; Knapp et al. 2010).</p>
     <p><button class="link" type="button" data-back>Back to right now</button></p>`;
 }
+function drawOzSeason(s) {
+  const g = s.ctx, S = AT.OZ_SEASON();
+  g.clearRect(0, 0, s.w, s.h);
+  if (!S || !s.w) return;
+  const cc = C(), n = S.area.length, L = 30, R = 6, T = 10, B = 18, W = s.w - L - R, H = s.h - T - B;
+  const vals = [...S.area, ...S.p90].filter((v) => v != null && v > -9000), top = Math.max(5, Math.ceil(Math.max(...vals) / 5) * 5);
+  const x = (i) => L + i / Math.max(1, n - 1) * W, y = (v) => T + H - v / top * H;
+  g.fillStyle = cc.ink; g.globalAlpha = 0.1; g.beginPath();
+  S.p90.forEach((v, i) => (i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v))));
+  for (let i = n - 1; i >= 0; i--) g.lineTo(x(i), y(S.p10[i]));
+  g.fill(); g.globalAlpha = 0.7;
+  g.strokeStyle = cc.ink3; g.setLineDash([3, 3]); g.lineWidth = 1; g.beginPath();
+  S.mean.forEach((v, i) => (i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)))); g.stroke(); g.setLineDash([]);
+  g.globalAlpha = 1; g.strokeStyle = tokens.ozone; g.lineWidth = 1.8; g.beginPath();
+  let on = false;
+  S.area.forEach((v, i) => { if (v == null) { on = false; return; } if (on) g.lineTo(x(i), y(v)); else g.moveTo(x(i), y(v)); on = true; });
+  g.stroke();
+  text(g, `${top}`, L - 4, y(top) + 4, { size: 10.5, color: cc.ink3, align: 'right' });
+  text(g, '0', L - 4, y(0) + 3, { size: 10.5, color: cc.ink3, align: 'right' });
+  text(g, 'million km²', L + 4, T + 9, { size: 10.5, color: cc.ink3 });
+  for (let i = 0; i < n - 12; i += 30) { const d = dOf(S.start + i * 86400); text(g, `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`, x(i), s.h - 4, { size: 10.5, color: cc.ink3, align: 'center' }); }
+}
 function cardOzone() {
   const O = AT.OZ;
   if (!O) return '<h3>Ozone hole</h3><p class="note">The ozone data did not load.</p><p><button class="link" type="button" data-back>Back to right now</button></p>';
@@ -1747,6 +1770,7 @@ function cardOzone() {
     ladder: '<b>15–35 km</b> above the ground · the ozone layer; most of the column, and nearly all the loss, sits at about 15–25 km. The satellite measures the whole column, so the height is typical.',
   });
   return `${head}
+    ${AT.OZ_SEASON() ? `<h4>This season, NASA Ozone Watch</h4><canvas class="ehero" id="eOzSeason" aria-label="Area of the ozone hole since 1 August, with the 1979 to last year range"></canvas><p class="cap hero-cap">Line: the hole’s area each day from NASA Ozone Watch (OMPS, OMI and TOMS). Band: the middle 80% of the years since 1979; dashed: their mean. A different instrument from the TROPOMI map above, so the two are not mixed.</p>` : ''}
     <dl>${facts.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')}</dl>
     <p class="cap">${O.hole ? `On the south cap: the area where the total ozone column is under 220 DU, its edge drawn stronger, and the lowest value.` : 'The hole opens in August and September and closes in November or December; this day no area was under 220 DU.'} DU, the Dobson unit: the whole ozone column squeezed to sea-level pressure; 300 DU is a layer 3 mm thick.</p>
     <p class="note">A UV instrument needs sunlight, so there is no ozone data in polar night (June and July south of about 70° S). The fast near-real-time product differs from the final one by about 1%. ${esc(O.credit)}.</p>
@@ -1802,6 +1826,8 @@ function renderCard() {
   body.querySelectorAll('[data-storm]').forEach((b) => b.addEventListener('click', () => selectStorm(+b.dataset.storm)));
   body.querySelectorAll('[data-ozone]').forEach((b) => b.addEventListener('click', openOzone));
   body.querySelectorAll('[data-cyc]').forEach((b) => b.addEventListener('click', () => selectCyclone(b.dataset.cyc)));
+  const ozs = body.querySelector('#eOzSeason');
+  if (ozs) rateS = K.setupCanvas(ozs, (x) => drawOzSeason(x));
   const cyc = body.querySelector('#eCyc');
   if (cyc && s && s.type === 'cyclone') rateS = K.setupCanvas(cyc, (x) => drawCycWind(x, cycById(s.key)));
   body.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => { st.sel = null; st.emph.focus = -1; K.setUrl({ obj: null }); renderCard(); redraw(); }));

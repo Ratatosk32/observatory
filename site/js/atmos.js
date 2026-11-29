@@ -29,25 +29,49 @@ export function topAt(top, h) {
   return best;
 }
 
-let snap = null;
-export function snapshot() {
-  const C = ATM.clouds, s = C && C.snapshot;
-  if (!s || !s.file) return Promise.resolve(null);
-  if (snap) return snap;
-  snap = new Promise((res) => {
+const maps = new Map();
+function readMap(url, hour, grid) {
+  return new Promise((res) => {
     const im = new Image();
     im.decoding = 'async';
     im.onload = () => {
       const cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight;
       const g = cv.getContext('2d', { willReadFrequently: true });
       g.drawImage(im, 0, 0);
-      res({ hour: s.hour, grid: s.grid || 360 / im.naturalWidth, w: cv.width, h: cv.height, px: g.getImageData(0, 0, cv.width, cv.height).data });
+      res({ hour, grid: grid || 360 / im.naturalWidth, w: cv.width, h: cv.height, px: g.getImageData(0, 0, cv.width, cv.height).data });
     };
     im.onerror = () => res(null);
-    im.src = `data/${s.file}?v=${encodeURIComponent((C.window || [])[0] || '')}`;
+    im.src = url;
   });
-  return snap;
 }
+export function topMapHours() {
+  const C = ATM.clouds;
+  if (!C) return [];
+  if (C.map && C.map.hours) return Object.keys(C.map.hours).map(Number).sort((a, b) => a - b);
+  return C.snapshot && C.snapshot.file ? [C.snapshot.hour] : [];
+}
+export function topMap(h) {
+  const C = ATM.clouds;
+  if (!C) return Promise.resolve(null);
+  if (maps.has(h)) return maps.get(h);
+  let url = null, grid = 0.5;
+  if (C.map && C.map.hours && C.map.hours[String(h)]) {
+    url = `data/${C.map.dir || 'atmos-tops'}/h${String(h).padStart(2, '0')}.png?v=${C.map.hours[String(h)]}`;
+    grid = C.map.grid || grid;
+  } else if (C.snapshot && C.snapshot.file && C.snapshot.hour === h) {
+    url = `data/${C.snapshot.file}?v=${encodeURIComponent(C.built || (C.window || [])[0] || '')}`;
+    grid = C.snapshot.grid || grid;
+  }
+  const p = url ? readMap(url, h, grid) : Promise.resolve(null);
+  maps.set(h, p);
+  return p;
+}
+
+export const OZ_SEASON = () => {
+  const S = ATM.ozone && ATM.ozone.season;
+  if (!S || !S.start || !Array.isArray(S.area) || !S.clim) return null;
+  return { start: Date.parse(`${S.start}T00:00:00Z`) / 1000, area: S.area, p10: S.clim.area.p10, mean: S.clim.area.mean, p90: S.clim.area.p90, last: S.last, src: S.src };
+};
 
 export function snapshotAt(S, lat, lon) {
   if (!S) return null;
