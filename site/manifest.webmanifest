@@ -1,0 +1,23 @@
+{
+  "name": "Look up",
+  "short_name": "Look up",
+  "description": "Lightning, aurora and the solar wind, asteroids, variable stars, quasars and the cosmic microwave background, from public data.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#161c2b",
+  "theme_color": "#161c2b",
+  "lang": "en",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Earth: aurora and lightning", "url": "./?mode=earth" },
+    { "name": "Asteroids", "url": "./?mode=asteroids" },
+    { "name": "Dark matter", "url": "./?mode=dm" }
+  ]
+}

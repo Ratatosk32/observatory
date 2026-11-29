@@ -1126,7 +1126,7 @@ body.zen .scene > .card { overflow: hidden; padding: 0; border: 0; }
   .top .sub { display: none; }
   .top .searchbox { display: none; }
   .top .brand h1 { line-height: 40px; }
-  .btn.theme { --bh: 40px; }
+  .btn:is(.theme, .fs-btn) { --bh: 40px; }
   .lad-track { height: 40px; padding: 13px 0 9px; margin: -4px 0 0; }
   .lad-group { height: 44px; gap: 6px; margin-top: 0; }
   .lad-group .btn.tile { --bh: 44px; flex: 0 0 44px; padding: 0; background-color: transparent; flex-direction: row; gap: 7px; overflow: hidden; }
@@ -1245,7 +1245,7 @@ body.zen .scene > .card { overflow: hidden; padding: 0; border: 0; }
   .sc-stage > .credit { margin-top: 2px; }
   .credit .link { position: relative; }
   .credit .link::after { content: ''; position: absolute; inset: -13px -8px; }
-  .btn.theme { --bh: 40px; }
+  .btn:is(.theme, .fs-btn) { --bh: 40px; }
   .drawer { bottom: calc(var(--dock-h) + 24px); height: min(78%, 620px); }
   .scene > .card { padding: 8px 14px 10px; }
   .tab { min-height: 40px; }

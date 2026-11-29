@@ -9,6 +9,13 @@
 <meta property="og:description" content="Look up: an independent, interactive observatory of public Vera C. Rubin Observatory alerts (asteroids, variable stars, supernovae, quasars), the cosmic microwave background and dark matter, and the Earth's aurora, space weather and lightning.">
 <meta property="og:type" content="website">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#161c2b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Look up">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <script>try { const t = new URLSearchParams(location.search).get('theme') || localStorage.getItem('observatory-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="preload" href="fonts/IBMPlexSans-latin-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -66,6 +73,7 @@
       <span class="long" id="dataLbl">Data</span>
       <span class="hdot" id="hDot" aria-hidden="true" hidden></span>
     </button>
+    <button id="fullBtn" class="btn icon fs-btn" type="button" aria-pressed="false" hidden></button>
     <button id="theme" class="btn icon theme" type="button"></button>
     <div id="dataPanel" class="sheet" role="dialog" aria-modal="false" aria-labelledby="dataTtl" hidden>
       <div class="sheet-head"><h2 id="dataTtl">Data</h2><button id="dataClose" class="btn icon quiet sm" type="button" aria-label="Close" title="Close"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>

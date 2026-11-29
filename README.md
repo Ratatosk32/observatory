@@ -232,6 +232,7 @@ Refetching changes the numbers. Data versions are pinned with a `?v=` query in `
 ## Architecture
 
 - **`site/index.html`** holds one shared shell: header, search, the ladder, theme and the panel components. `style.css` uses design tokens for night and day paper.
+- **Full screen and install.** A Full screen button sits between Data and the theme switch (also the F key and a palette command); it uses the browser's Fullscreen API on the whole page and is hidden where that API is missing, as on iPhone Safari. `manifest.webmanifest` and the icons in `site/icons/` (drawn from `favicon.svg` by `scripts/build_icons.mjs`, which needs puppeteer-core) make the site installable as an app, with shortcuts to Earth, Asteroids and Dark matter. `sw.js` is a small service worker: URLs stamped with `?v=` are served from its cache first, everything else from the network with the cache as the offline fallback, cross-origin requests (live space weather, clouds) are left alone. Its cache is named after the deploy (`stamp_versions.mjs` writes the commit into `sw.js`), so each nightly deploy starts a fresh cache and deletes the old one.
 - **`site/js/`** contains the ES modules:
   - `kit.js`: tokens, the pencil drawing primitives, canvases, tooltips, panels, theme and URL helpers;
   - `motion.js`: the motion tokens (80, 140, 220, 360 and 600 ms; ease-out, ease-in, ease-in-out), `tween`, `ticker` (numbers tick only when they change while you watch), `stagger`, `popFrom`, the sliding segment thumb and tab underline, and the live reduced-motion flag that `kit.js` re-exports;

@@ -1,4 +1,4 @@
-import { $, esc, ns, shell, setUrl, initTheme, applyTheme, fullscreenPanel, exitFs, modeReady, onKey, onBrand, slot } from './kit.js';
+import { $, esc, ns, shell, setUrl, initTheme, initFullscreen, togglePageFullscreen, canFullscreen, applyTheme, fullscreenPanel, exitFs, modeReady, onKey, onBrand, slot } from './kit.js';
 import './scene.js';
 import { activate as activateData } from './datapanel.js';
 import { initLadder, MODES as FLOORS } from './ladder.js';
@@ -65,6 +65,7 @@ onKey('k', () => { palette().then((p) => p.togglePalette(document.activeElement 
 onKey('/', () => { palette().then((p) => p.openPalette()); });
 onKey('?', () => { palette().then((p) => p.openKeys()); });
 onKey('n', () => { brief().then((b) => b.toggleBrief()); });
+if (canFullscreen()) onKey('f', togglePageFullscreen);
 onBrand((e) => { brief().then((b) => b.toggleBrief(e.currentTarget)); }, 'Above you: one line per floor (N)');
 slot('search')?.insertAdjacentHTML('beforeend', `<button type="button" class="btn quiet sm pl-hint" data-ux="palette" aria-haspopup="dialog" aria-expanded="false" aria-label="Search and commands on every floor" title="Everything: objects, views, stories, tools (${MOD_KEY} K)"><kbd>${MOD_KEY}</kbd><kbd>K</kbd></button>`);
 slot('header')?.insertAdjacentHTML('afterbegin', '<button type="button" class="btn icon pl-open" data-ux="palette" aria-haspopup="dialog" aria-expanded="false" aria-label="Search and commands" title="Search and commands"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>');
@@ -77,6 +78,9 @@ document.addEventListener('keydown', (e) => {
 });
 
 initTheme();
+initFullscreen();
+const registerWorker = () => { navigator.serviceWorker.register('sw.js').catch(() => {}); };
+if ('serviceWorker' in navigator && window.isSecureContext) { if (document.readyState === 'complete') registerWorker(); else addEventListener('load', registerWorker, { once: true }); }
 
 const params = new URLSearchParams(location.search);
 let mode = null;

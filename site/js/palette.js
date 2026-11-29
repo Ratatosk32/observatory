@@ -1,4 +1,4 @@
-import { $, esc, ns, shell, C } from './kit.js';
+import { $, esc, ns, shell, C, canFullscreen, togglePageFullscreen } from './kit.js';
 import { css, mode, visible, waitFor, toFloor, reveal, runPreset, pickObject, openInstrument, openBrief, INSTRUMENTS, FLOOR_NAME, FLOOR_ORDER, CLOSE_IC } from './brief.js';
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -154,6 +154,7 @@ function actions() {
   const out = [
     { id: 'act:brief', label: 'Above you: one line per floor', kw: 'morning brief now headlines summary status news', kbd: ['N'], run: () => openBrief(opener) },
     { id: 'act:keys', label: 'Keyboard shortcuts', kw: 'help keys hotkeys', kbd: ['?'], run: () => openKeys(opener) },
+    ...(canFullscreen() ? [{ id: 'act:full', label: document.fullscreenElement || document.webkitFullscreenElement ? 'Exit full screen' : 'Full screen', kw: 'fullscreen full screen kiosk immersive hide browser', kbd: ['F'], run: togglePageFullscreen }] : []),
     { id: 'act:theme', label: C.dark ? 'Switch to day paper' : 'Switch to night paper', kw: 'theme light dark colour color mode paper', run: click('#theme') },
     { id: 'act:data', label: 'Data sources, health and updates', kw: 'data refresh update health status pipeline reset bundled indexeddb broker fink', run: () => { const b = $('#dataBtn'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); } },
     { id: 'act:ladder', label: 'Distance ladder, floor by floor', kw: 'distance light travel comoving scale ladder peek', run: openLadder },
@@ -397,7 +398,7 @@ export const paletteItems = (q = '') => collect(q).map((it) => ({ id: it.id, gro
 export function runById(id, q = '') { const it = collect(q).find((x) => x.id === id); if (it) run(it); return !!it; }
 
 function keyRows() {
-  const own = [[[MOD, 'K', 'or', '/'], 'Search and commands'], [['N'], 'Above you: one line per floor'], [['?'], 'This list of shortcuts'], [['Alt', '↑'], 'Climb a floor'], [['Alt', '↓'], 'Descend a floor'], [['Esc'], 'Close the topmost panel']];
+  const own = [[[MOD, 'K', 'or', '/'], 'Search and commands'], [['N'], 'Above you: one line per floor'], [['?'], 'This list of shortcuts'], [['F'], 'Full screen on or off'], [['Alt', '↑'], 'Climb a floor'], [['Alt', '↓'], 'Descend a floor'], [['Esc'], 'Close the topmost panel']];
   const onFloor = new Set(['[', ']', 'Home', 'End']);
   const theirs = [...new Map((shell.keyHelp || []).filter((h) => h.keys && h.label && !h.keys.every((k) => onFloor.has(k))).map((h) => [h.label, [h.keys, h.label]])).values()];
   return { anywhere: [...own, ...theirs], floor: [[['Space'], 'Play or pause time on every floor'], [['←', '→'], 'Step a night on the time track, or 10 minutes on Earth; Shift for a week or an hour'], [['[', ']'], 'Play slower or faster'], [['Home', 'End'], 'Go to the start of the track or the latest data'], [['L'], 'Live space weather and aurora (Earth)'], [['+', '−', '0'], 'Zoom in, out and reset (sky, HR diagram, globe)'], [['↑', '↓'], 'Move between floors when the ladder has focus']], story: [[['←', '→'], 'Previous or next step'], [['Esc'], 'Leave the story']] };

@@ -267,6 +267,30 @@ export function applyTheme(t) {
   readTokens(); paperTile(); setThemeLabel();
   themeHooks.forEach((f) => f());
 }
+const PAGE_FS = { on: icon('full'), off: icon('unfull') };
+const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+export const canFullscreen = () => !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+export function togglePageFullscreen() {
+  if (!canFullscreen()) return;
+  const root = document.documentElement;
+  const run = fsElement() ? (document.exitFullscreen || document.webkitExitFullscreen).call(document) : (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
+  if (run && run.catch) run.catch(() => {});
+}
+function setFullscreenLabel() {
+  const b = $('#fullBtn'), on = !!fsElement(), lbl = on ? 'Exit full screen' : 'Full screen';
+  b.innerHTML = on ? PAGE_FS.off : PAGE_FS.on;
+  b.setAttribute('aria-label', lbl); b.title = lbl + ' (F)';
+  b.setAttribute('aria-pressed', String(on));
+}
+export function initFullscreen() {
+  const b = $('#fullBtn');
+  if (!b || !canFullscreen()) return;
+  b.hidden = false;
+  setFullscreenLabel();
+  b.addEventListener('click', togglePageFullscreen);
+  document.addEventListener('fullscreenchange', setFullscreenLabel);
+  document.addEventListener('webkitfullscreenchange', setFullscreenLabel);
+}
 export function initTheme() {
   let saved = null;
   try { saved = localStorage.getItem('observatory-theme'); } catch (e) { saved = null; }

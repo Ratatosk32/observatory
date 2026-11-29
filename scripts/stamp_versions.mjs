@@ -14,6 +14,9 @@ const rewrite = (file, pattern) => {
 };
 
 let changed = rewrite('index.html', /((?:src|href)=")((?:js\/[\w-]+\.js)|style\.css)(")/g);
+const swPath = join(siteDir, 'sw.js');
+const sw = readFileSync(swPath, 'utf8');
+writeFileSync(swPath, sw.replace("const VERSION = 'dev';", `const VERSION = '${version}';`));
 const dataHash = new Map();
 const hashOf = (name) => {
   if (!dataHash.has(name)) {
