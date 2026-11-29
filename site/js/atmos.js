@@ -3,8 +3,8 @@ import * as K from './kit.js';
 const opt = (url) => K.loadJson(url).catch(() => null);
 
 export const ATM = await (async () => {
-  const [clouds] = await Promise.all([opt('data/atmos-clouds.json')]);
-  return { clouds };
+  const [clouds, ozone] = await Promise.all([opt('data/atmos-clouds.json'), opt('data/atmos-ozone.json')]);
+  return { clouds, ozone };
 })();
 
 export const TOP_SOURCE = { G19: 'GOES-East ABI', G18: 'GOES-West ABI', MTI1: 'MTG FCI' };
@@ -56,3 +56,20 @@ export function snapshotAt(S, lat, lon) {
   const v = S.px[(y * S.w + x) * 4];
   return v === 255 ? { seen: false } : v === 0 ? { seen: true, clear: true } : { seen: true, km: v / 10 };
 }
+
+export const OZ = (() => {
+  const O = ATM.ozone;
+  if (!O || !O.du || !O.grid) return null;
+  const gr = O.grid, raw = Uint8Array.from(atob(O.du), (ch) => ch.charCodeAt(0)), thr = O.hole_threshold_du || 220;
+  const mask = new Uint8Array(gr.nlat * gr.nlon);
+  for (let k = 0; k < mask.length; k++) mask[k] = raw[k] !== 255 && 100 + 2 * raw[k] < thr ? 255 : 0;
+  const st = O.stats || {}, area = st.hole_area_mkm2 || 0;
+  const du = (lat, lon) => {
+    const r = Math.round((lat - gr.lat0) / gr.dlat), c = Math.round((((lon - gr.lon0) % 360) + 360) % 360 / gr.dlon) % gr.nlon;
+    if (r < 0 || r >= gr.nlat) return null;
+    const v = raw[r * gr.nlon + c];
+    return v === 255 ? NaN : 100 + 2 * v;
+  };
+  const src = O.src || {}, inst = /TROPOMI/i.test(src.id || '') ? 'TROPOMI on Sentinel-5P' : /OMPS/i.test(src.id || '') ? 'OMPS on NOAA-20' : src.id || 'satellite';
+  return { day: O.day, mask, w: gr.nlon, h: gr.nlat, thr, area, hole: area >= 1, min: st.min_du, minAt: st.min_at, mean60: st.mean_du_south_of_60, cover: st.covered_fraction, du, inst, credit: src.credit || '' };
+})();

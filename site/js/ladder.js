@@ -12,6 +12,7 @@ const r1 = (v) => Math.round(v * 10) / 10;
 export const U = { max: uCm(1090) + 0.05, fork: uLt(0.03), cmbLt: uLt(1090), cmbCm: uCm(1090), hidden: uKm(70) };
 export const FLOORS = [
   { name: 'Lightning', sub: '10–18 km', a: uKm(10), b: uKm(18) },
+  { name: 'Ozone layer', sub: '15–35 km', a: uKm(15), b: uKm(35), col: 1 },
   { name: 'Aurora', sub: '100–300 km', a: uKm(100), b: uKm(300) },
   { name: 'Solar wind at L1', sub: '1.5 million km', a: uKm(1.5e6), b: uKm(1.5e6), tick: true },
   { name: 'Asteroids', sub: '0.02–6 AU from Earth', a: uKm(0.02 * KM_PER_AU), b: uKm(6 * KM_PER_AU) },
@@ -83,7 +84,7 @@ function vertical(svg, g) {
   }
   FLOORS.forEach((f, i) => {
     const a = y(f.a), b = y(f.b);
-    const d = f.tick ? `M${X + 2} ${a}h6${f.cmb ? `M${cmX - 3} ${y(U.cmbCm)}h6` : ''}` : `M${X + 5} ${a}V${Math.min(b, a - 2)}`;
+    const d = f.tick ? `M${X + 2} ${a}h6${f.cmb ? `M${cmX - 3} ${y(U.cmbCm)}h6` : ''}` : `M${X + (f.col ? 9 : 5)} ${a}V${Math.min(b, a - 2)}`;
     s += `<path class="fl" d="${d}"/><path class="fl lit" data-i="${i}" d="${d}"/>`;
   });
   s += `<path class="h7" d="M${X + 3} ${y(U.hidden)}h3"/>`;

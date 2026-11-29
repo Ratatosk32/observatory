@@ -14,6 +14,7 @@ uniform vec2 uSun; uniform float uOvMix; uniform vec2 uOvShift; uniform float uA
 uniform vec4 uCov0; uniform vec4 uCov1; uniform vec4 uCov2;
 uniform vec3 uNightSea; uniform vec3 uNightLand; uniform vec3 uDaySea; uniform vec3 uDayLand; uniform vec3 uLightsC; uniform vec3 uGold; uniform vec3 uGrid; uniform vec3 uInk;
 uniform vec3 uAur; uniform vec3 uAurHi; uniform vec3 uTint; uniform float uDark; uniform float uTwi;
+uniform sampler2D uOzone; uniform vec3 uOzC; uniform float uOzA;
 const float PI = 3.14159265;
 const float D2R = 0.0174532925;
 float dayOf(float cz, float fw) { float w = max(fw, 0.0015); return ${DAY_GLSL}; }
@@ -47,6 +48,9 @@ vec4 surface(float lat, float lon, float z, bool cap) {
     col = mix(col, uCloudC, op * (uDark > 0.5 ? 0.55 : 0.7));
     col = mix(col, uGold, smoothstep(0.78, 1.0, cold) * op * 0.28);
   }
+  float oz = texture2D(uOzone, vec2(fract((lon / D2R + 180.0) / 360.0), clamp((lat / D2R + 90.0) / 45.0, 0.0, 1.0))).r * step(lat / D2R, -45.5);
+  float ozw = ${deriv ? 'max(fwidth(oz) * 1.3, 0.03)' : '0.1'};
+  col = mix(col, uOzC, clamp((smoothstep(0.5 - ozw, 0.5 + ozw, oz) * 0.2 + (1.0 - smoothstep(0.0, ozw, abs(oz - 0.5))) * 0.8) * uOzA, 0.0, 1.0));
   col = mix(col, uLightsC, clamp(L * (uDark > 0.5 ? 1.15 : 0.9), 0.0, 1.0));
   if (uDark > 0.5) col = mix(col, vec3(1.0, 0.97, 0.88), smoothstep(0.55, 1.0, L) * 0.6);
   ${deriv ? `col = mix(col, uGold, clamp(fwidth(land) * 1.6, 0.0, 1.0) * 0.35 * (uDark > 0.5 ? 1.0 : 1.15));` : ''}
@@ -151,7 +155,7 @@ export function hexRgb(c) {
 }
 
 const UNIFORMS = ['uLights', 'uLand', 'uOvA', 'uOvB', 'uRes', 'uGlobe', 'uView', 'uCapN', 'uCapS', 'uCapA', 'uSun', 'uOvMix', 'uOvShift', 'uAurGain', 'uHatchA', 'uDayTint', 'uDpr',
-  'uCov0', 'uCov1', 'uCov2', 'uNightSea', 'uNightLand', 'uDaySea', 'uDayLand', 'uLightsC', 'uGold', 'uGrid', 'uInk', 'uAur', 'uAurHi', 'uTint', 'uDark', 'uTwi', 'uCloud', 'uCloudA', 'uCloudC'];
+  'uCov0', 'uCov1', 'uCov2', 'uNightSea', 'uNightLand', 'uDaySea', 'uDayLand', 'uLightsC', 'uGold', 'uGrid', 'uInk', 'uAur', 'uAurHi', 'uTint', 'uDark', 'uTwi', 'uCloud', 'uCloudA', 'uCloudC', 'uOzone', 'uOzC', 'uOzA'];
 
 export function initGl(cv) {
   let g = null;
@@ -169,8 +173,8 @@ export function initGl(cv) {
     const loc = g.getAttribLocation(pr, 'p'); g.enableVertexAttribArray(loc); g.vertexAttribPointer(loc, 2, g.FLOAT, false, 0, 0);
     const U = {};
     for (const n of UNIFORMS) U[n] = g.getUniformLocation(pr, n);
-    const tex = [0, 1, 2, 3, 4].map((k) => { const t = g.createTexture(); g.activeTexture(g.TEXTURE0 + k); g.bindTexture(g.TEXTURE_2D, t); return t; });
-    g.uniform1i(U.uLights, 0); g.uniform1i(U.uLand, 1); g.uniform1i(U.uOvA, 2); g.uniform1i(U.uOvB, 3); g.uniform1i(U.uCloud, 4);
+    const tex = [0, 1, 2, 3, 4, 5].map((k) => { const t = g.createTexture(); g.activeTexture(g.TEXTURE0 + k); g.bindTexture(g.TEXTURE_2D, t); return t; });
+    g.uniform1i(U.uLights, 0); g.uniform1i(U.uLand, 1); g.uniform1i(U.uOvA, 2); g.uniform1i(U.uOvB, 3); g.uniform1i(U.uCloud, 4); g.uniform1i(U.uOzone, 5);
     return { g, U, tex, deriv };
   } catch { return null; }
 }
@@ -191,6 +195,15 @@ export function uploadGrid(G, k, grid) {
   g.activeTexture(g.TEXTURE0 + k); g.bindTexture(g.TEXTURE_2D, G.tex[k]);
   g.pixelStorei(g.UNPACK_ALIGNMENT, 1);
   g.texImage2D(g.TEXTURE_2D, 0, g.LUMINANCE, 362, 181, 0, g.LUMINANCE, g.UNSIGNED_BYTE, grid);
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+}
+
+export function uploadOzone(G, mask, w, h) {
+  const { g } = G;
+  g.activeTexture(g.TEXTURE5); g.bindTexture(g.TEXTURE_2D, G.tex[5]);
+  g.pixelStorei(g.UNPACK_ALIGNMENT, 1);
+  g.texImage2D(g.TEXTURE_2D, 0, g.LUMINANCE, w, h, 0, g.LUMINANCE, g.UNSIGNED_BYTE, mask);
   g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
   g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
 }
@@ -217,5 +230,6 @@ export function drawGl(G, P) {
   for (const k of ['NightSea', 'NightLand', 'DaySea', 'DayLand', 'LightsC', 'Gold', 'Grid', 'Ink', 'Aur', 'AurHi', 'Tint']) g.uniform3fv(U['u' + k], P.colors[k]);
   g.uniform1f(U.uDark, P.dark ? 1 : 0); g.uniform1f(U.uTwi, P.twilight || 0);
   g.uniform1f(U.uCloudA, P.cloudA || 0); g.uniform3fv(U.uCloudC, P.colors.Cloud);
+  g.uniform1f(U.uOzA, P.ozoneA || 0); g.uniform3fv(U.uOzC, P.colors.Ozone || [0, 0, 0]);
   g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
 }

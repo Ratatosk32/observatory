@@ -28,6 +28,11 @@ const SAT_NAME = { G19: 'GOES-East GLM', G18: 'GOES-West GLM', MTI1: 'MTG Lightn
 const LI_ON = COV.some((c) => c.id === 'MTI1' && c.state !== 'off');
 const LI_STATE = (M.li && M.li.state) || 'off';
 const TOPS = AT.cloudTops(CELLS);
+const LAYER_KEY = 'observatory.earth.layers';
+const LAYER_DEFAULT = { ozone: true, cyclones: true, winds: true, flow: false };
+const layers = (() => { try { return { ...LAYER_DEFAULT, ...JSON.parse(localStorage.getItem(LAYER_KEY) || '{}') }; } catch { return { ...LAYER_DEFAULT }; } })();
+const layerOn = (id) => !!layers[id];
+const OZ_DAY = AT.OZ ? (() => { const d = new Date(`${AT.OZ.day}T00:00:00Z`); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; })() : '';
 const TOP_WORDS = 'from the satellite’s infrared and a model temperature profile';
 
 const nowS = () => Date.now() / 1000;
@@ -241,12 +246,12 @@ function viewChanged() { makeBasis(); glDirty = true; visKey = ''; }
 const tokens = {};
 function readColors() {
   const cs = getComputedStyle(document.documentElement), g = (n) => cs.getPropertyValue(n).trim();
-  for (const [k, n] of [['nightSea', '--night-sea'], ['nightLand', '--night-land'], ['daySea', '--day-sea'], ['dayLand', '--day-land'], ['lights', '--lights'], ['aurora', '--aurora'], ['auroraHi', '--aurora-hi'], ['bolt', '--bolt'], ['ember', '--ember'], ['sprite', '--sprite'], ['spriteTail', '--sprite-tail'], ['live', '--live']]) tokens[k] = g(n);
+  for (const [k, n] of [['nightSea', '--night-sea'], ['nightLand', '--night-land'], ['daySea', '--day-sea'], ['dayLand', '--day-land'], ['lights', '--lights'], ['aurora', '--aurora'], ['auroraHi', '--aurora-hi'], ['bolt', '--bolt'], ['ember', '--ember'], ['sprite', '--sprite'], ['spriteTail', '--sprite-tail'], ['live', '--live'], ['ozone', '--ozone']]) tokens[k] = g(n);
   atlas = null; hazeCache.clear(); glDirty = true;
 }
 function glColors() {
   const c = C(), h = EG.hexRgb, rgb = (x) => { const v = SC.rgbOf(x); return v.map((u) => u / 255); };
-  return { NightSea: h(tokens.nightSea), NightLand: h(tokens.nightLand), DaySea: h(tokens.daySea), DayLand: h(tokens.dayLand), LightsC: h(tokens.lights), Gold: rgb(c.gold), Grid: rgb(c.ink), Ink: rgb(c.ink), Aur: h(tokens.aurora), AurHi: h(tokens.auroraHi), Tint: rgb(c.band.r), Cloud: c.dark ? rgb(SC.mixColor(c.ink, tokens.daySea, 0.18)) : [0.985, 0.98, 0.965] };
+  return { NightSea: h(tokens.nightSea), NightLand: h(tokens.nightLand), DaySea: h(tokens.daySea), DayLand: h(tokens.dayLand), LightsC: h(tokens.lights), Gold: rgb(c.gold), Grid: rgb(c.ink), Ink: rgb(c.ink), Aur: h(tokens.aurora), AurHi: h(tokens.auroraHi), Tint: rgb(c.band.r), Ozone: h(tokens.ozone), Cloud: c.dark ? rgb(SC.mixColor(c.ink, tokens.daySea, 0.18)) : [0.985, 0.98, 0.965] };
 }
 let glCol = null;
 
@@ -323,7 +328,7 @@ function drawGl() {
     capN: [box.capN[0] * d, box.capN[1] * d, box.capR * d], capS: [box.capS[0] * d, box.capS[1] * d, box.capR * d], capA: capA(),
     sun: [sd * DEG, sl * DEG], ovMix: a ? a.mix : 0, ovShift: a ? [a.shiftA, a.shiftB] : [0, 0],
     aurGain: (a ? 1 : 0) * em.aurora * (st.live || !wrapAt ? 1 : 0.4 + 0.6 * wrapAlpha), hatchA: em.hatch * (C().dark ? 1 : 1.15), dayTint: em.dayTint, dpr: d,
-    cov: [covVec(0), covVec(1), covVec(2)], colors: glCol, dark: C().dark, twilight: C().dark ? 1 : 0, cloudA: clouds.on && clouds.ready ? clouds.alpha : 0,
+    cov: [covVec(0), covVec(1), covVec(2)], colors: glCol, dark: C().dark, twilight: C().dark ? 1 : 0, cloudA: clouds.on && clouds.ready ? clouds.alpha : 0, ozoneA: AT.OZ && AT.OZ.hole && layerOn('ozone') ? 1 : 0,
   });
   lastSunPx = [sd, sl, view.k];
 }
@@ -773,8 +778,22 @@ function drawFrameBits(g) {
       if (sgn < 0 || y < box.h - 44) text(g, sgn > 0 ? 'North' : 'South', cc[0], y, { size: 13, weight: 600, color: c.ink2, align: 'center', halo: true });
       if (room) text(g, 'noon at top · to 45°', cc[0], y + 14, { size: 11, color: c.ink3, align: 'center', halo: true });
     } else text(g, sgn > 0 ? 'N' : 'S', cc[0], cc[1] - box.capR - 5, { size: 12, weight: 600, color: c.ink2, align: 'center', halo: true });
+    if (sgn < 0) drawOzoneMarks(g, cc, ca);
   }
   g.restore();
+}
+function drawOzoneMarks(g, cc, ca) {
+  const O = AT.OZ;
+  if (!O || !O.hole || !layerOn('ozone') || box.capR < 60) return;
+  const t = st.live ? nowS() : st.t, sel = st.sel && st.sel.type === 'ozone';
+  if (O.minAt) {
+    const [mx, my] = capProj(-1, O.minAt[0], O.minAt[1], t);
+    g.fillStyle = tokens.ozone; g.globalAlpha = ca; g.beginPath(); g.arc(mx, my, 2.5, 0, 6.2832); g.fill();
+    text(g, `${Math.round(O.min)} DU`, mx + 6, my + 4, { size: 11, weight: 600, color: tokens.ozone, halo: true });
+  }
+  text(g, `ozone hole ${O.area.toFixed(1)} M km²`, cc[0], cc[1] - box.capR * 0.74, { size: 11, weight: 600, color: tokens.ozone, align: 'center', halo: true });
+  if (sel) { g.strokeStyle = C().hi; g.lineWidth = 2; g.globalAlpha = ca; g.beginPath(); g.arc(cc[0], cc[1], box.capR + 4, 0, 6.2832); g.stroke(); }
+  g.globalAlpha = ca;
 }
 function provenanceLine() {
   if (st.live) {
@@ -888,13 +907,18 @@ export function ladder() {
     const top = TOPS[st.sel.i], label = CELLS[st.sel.i].name;
     sel = top ? { km: top.km, comovingKm: null, z: null, label, how: 'indirect', words: `storm top ${TOP_WORDS}`, note: 'storm top' } : { km: 12, comovingKm: null, z: null, label, how: 'typical', words: 'typical storm top; no cloud-height data for this storm', note: 'above the ground' };
   } else if (st.sel && st.sel.type === 'place' && st.sel.top) sel = { km: st.sel.top.km, comovingKm: null, z: null, label: 'Cloud top here', how: 'indirect', words: `cloud top ${TOP_WORDS}`, note: 'cloud top' };
+  else if (st.sel && st.sel.type === 'ozone') sel = { km: 20, comovingKm: null, z: null, label: 'Ozone hole', how: 'typical', words: 'the ozone layer, most of it at 15–25 km; the satellite measures the whole column', note: 'ozone layer' };
   else if (st.sel && st.sel.type === 'aurora') sel = { km: 110, comovingKm: null, z: null, label: st.sel.hemi > 0 ? 'Northern lights' : 'Southern lights', how: 'model', words: 'the green aurora shell, from the OVATION model', note: 'above the ground' };
   return { band: [5, 1.6e6], view: auroraOnly ? [100, 300] : [8, 300], also: l1 ? [1.4e6, 1.6e6] : null, rest: 110, sel };
 }
 export function screenOf(sel = st.sel) {
   if (!built || !basis || !box.w || !sel) return null;
   let xy = null, color = 'var(--gold)';
-  if (sel.type === 'aurora') {
+  if (sel.type === 'ozone') {
+    color = tokens.ozone;
+    if (capA() > 0.5) xy = box.capS;
+    else { const p = projLL(-82, view.lon); if (p.z > 0) xy = [p.x, p.y]; }
+  } else if (sel.type === 'aurora') {
     color = tokens.aurora;
     if (capA() > 0.5) xy = sel.hemi > 0 ? box.capN : box.capS;
     else { const p = projLL(72 * sel.hemi, view.lon); if (p.z > 0) xy = [p.x, p.y]; }
@@ -1153,12 +1177,31 @@ function hover(p, e) {
   K.showTip(rows.join('<br>'), e.clientX, e.clientY);
 }
 function click(p) {
+  if (ozoneHit(p)) { openOzone(); return; }
   const cap = capHit(p[0], p[1]);
   if (cap) { openAurora(cap); return; }
   const s = st.live ? null : hitStorm(p[0], p[1], 14);
   if (s) { selectStorm(s.i, false); return; }
   const ll = invert(p[0], p[1]);
   if (ll) { st.sel = { type: 'place', lat: ll[0], lon: ll[1] }; renderCard(); redraw(); }
+}
+function openOzone() {
+  st.sel = { type: 'ozone' };
+  K.setUrl({ obj: null });
+  renderCard();
+  if (capA() < 0.5) flyTo(-75, view.lon, 1); else redraw();
+}
+function ozoneHit(p) {
+  const O = AT.OZ;
+  if (!O || !O.hole || !layerOn('ozone')) return false;
+  let ll = invert(p[0], p[1]);
+  if (!ll && capA() > 0.5) {
+    const qx = (p[0] - box.capS[0]) / box.capR, qy = (p[1] - box.capS[1]) / box.capR, rr = qx * qx + qy * qy;
+    if (rr < 1) ll = [-Math.acos(clamp(Math.sqrt(rr) * Math.SQRT1_2, 0, 1)) / DEG, wrapLon(sunLL(st.live ? nowS() : st.t)[1] + Math.atan2(qx, -qy) / DEG)];
+  }
+  if (!ll || ll[0] > -45) return false;
+  const v = O.du(ll[0], ll[1]);
+  return Number.isFinite(v) && v < O.thr;
 }
 function openAurora(hemi) {
   const t = st.live ? nowS() : st.t, mid = wrapLon(sunLL(t)[1] + 180);
@@ -1176,7 +1219,7 @@ function selectStorm(i, fly = true) {
 
 function legend() {
   const c = C();
-  $('#eLegend').innerHTML = `<span class="k"><span class="sw" style="background:${tokens.bolt};box-shadow:0 0 0 3px ${tokens.ember}66"></span>flash (${LI_ON ? 'GOES GLM, MTG LI' : 'GOES GLM'})</span><span class="k"><span class="sw" style="background:${tokens.ember}"></span>last hour</span><span class="k"><span class="sw" style="background:${tokens.aurora}"></span>aurora chance 10–50% <small class="prov model" title="model">◆</small></span><span class="k"><span class="sw sq hatchsw"></span>no open lightning data</span><span class="k"><span class="sw ring" style="border-color:${c.gold}"></span>geomagnetic pole</span>`;
+  $('#eLegend').innerHTML = `<span class="k"><span class="sw" style="background:${tokens.bolt};box-shadow:0 0 0 3px ${tokens.ember}66"></span>flash (${LI_ON ? 'GOES GLM, MTG LI' : 'GOES GLM'})</span><span class="k"><span class="sw" style="background:${tokens.ember}"></span>last hour</span><span class="k"><span class="sw" style="background:${tokens.aurora}"></span>aurora chance 10–50% <small class="prov model" title="model">◆</small></span>${AT.OZ && AT.OZ.hole && layerOn('ozone') ? `<span class="k"><span class="sw" style="background:${tokens.ozone}"></span>ozone under 220 DU, ${OZ_DAY}</span>` : ''}<span class="k"><span class="sw sq hatchsw"></span>no open lightning data</span><span class="k"><span class="sw ring" style="border-color:${c.gold}"></span>geomagnetic pole</span>`;
 }
 
 function kpStr(kp) {
@@ -1273,9 +1316,15 @@ function cardRightNow() {
     <dl class="efacts">${facts.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')}</dl>
     ${storms.length ? `<h4>Busiest storms, ${hhmm(T0 + h * 3600)} UTC</h4>
     <ul class="hooks">${storms.map((s) => { const c = CELLS[s.i]; return `<li><button type="button" data-storm="${s.i}"><span class="sw" style="background:${tokens.ember}"></span><b>${esc(c.name)}</b>${SC.chipsHtml([`~${fmtN(s.n)} flashes/h`, SAT_LABEL[c.sat] || c.sat, ...(c.areaMax >= 1000 ? ['Big flashes'] : c.sea > 0.6 ? ['Over the ocean'] : [])])}</button></li>`; }).join('')}</ul>` : st.live ? `<p class="note">No lightning after ${hhmm(T1)} UTC; it arrives with tonight's update.</p>` : ''}
+    ${atmosHooks()}
     <h4>Who is watching for lightning</h4>
     <ul class="watch">${watch.map(([on, a, b]) => `<li><span class="sw${on ? '' : ' hollow'}"></span><span><b>${esc(a)}</b><small>${esc(b)}</small></span></li>`).join('')}</ul>
     <div class="chead"><p class="ch-links"><a href="https://www.swpc.noaa.gov/" target="_blank" rel="noopener">NOAA SWPC <span aria-hidden="true">↗</span></a><a href="${SWPC_AURORA}" target="_blank" rel="noopener">Aurora forecast <span aria-hidden="true">↗</span></a></p></div>`;
+}
+function atmosHooks() {
+  const O = AT.OZ, items = [];
+  if (O && layerOn('ozone')) items.push(`<li><button type="button" data-ozone><span class="sw" style="background:${tokens.ozone}"></span><b>${O.hole ? 'Ozone hole' : 'No ozone hole now'}</b><span class="why"><span>${O.area.toFixed(1)} million km² under 220 DU · ${OZ_DAY}</span></span></button></li>`);
+  return items.length ? `<h4>Higher up</h4><ul class="hooks">${items.join('')}</ul>` : '';
 }
 const SWPC_AURORA = 'https://www.swpc.noaa.gov/products/aurora-30-minute-forecast';
 const IMAGERY = { G19: ['GOES imagery', 'https://www.star.nesdis.noaa.gov/GOES/index.php'], G18: ['GOES imagery', 'https://www.star.nesdis.noaa.gov/GOES/index.php'], MTI1: ['EUMETView', 'https://view.eumetsat.int/'] };
@@ -1369,13 +1418,15 @@ function cardPlace(lat, lon) {
     ['Sun', `${alt < 0 ? '−' : ''}${Math.abs(alt).toFixed(0)}° · ${sunWord(alt)}`],
   ];
   if (now != null) facts.push(['Aurora chance', `${now}% ${prov('model')}`]);
+  const ozv = AT.OZ && lat <= -45 ? AT.OZ.du(lat, lon) : null;
+  if (ozv != null) facts.push(['Ozone column', Number.isFinite(ozv) ? `${Math.round(ozv)} DU <small>${OZ_DAY}</small>` : 'no data (polar night)']);
   if (!cov) facts.push(['Lightning', 'No lightning coverage here.']);
   else if (nf != null) facts.push(['Flashes within 100 km', `${fmtN(nf)} <small>in the last hour</small>`]);
   const kinds = [cov ? `lightning from ${LI_ON ? 'GLM and MTG LI' : 'GLM'}, nightly to ${hhmm(T1)} UTC ${prov('nightly')}` : 'no open lightning data here', `aurora from the OVATION model ${prov('model')}`, 'city lights 2016'];
   const head = cardHead({
     name: near ? `Near ${near.label}` : 'A place on the map', kind: 'Place', sw: 'var(--gold)', cls: llStr(lat, lon), note: fmtUtc(t),
     how: cov ? 'measured' : 'model', prov: kinds.join(' · '),
-    ladder: `Above this point: ${placeTopText(lat, lon, t)}the green aurora at <b>≈ 110 km</b>`,
+    ladder: `Above this point: ${placeTopText(lat, lon, t)}the ozone layer at <b>15–35 km</b>, the green aurora at <b>≈ 110 km</b>`,
     links: high ? [{ label: 'SWPC aurora forecast', href: SWPC_AURORA }] : [],
   });
   return `${head}
@@ -1384,6 +1435,26 @@ function cardPlace(lat, lon) {
     <p class="cap hero-cap">${cov ? 'Bars: flashes within 100 km per hour. ' : ''}${high ? 'Green line: aurora chance from the model. ' : ''}Shading: day and twilight here. Gold line: the time on the map.</p>
     <dl>${facts.map(([k, x]) => `<div style="grid-column:span ${x.length > 34 ? 3 : 1}"><dt>${k}</dt><dd>${x}</dd></div>`).join('')}</dl>
     <p class="note">City lights from 2016 composites, not tonight.</p>
+    <p><button class="link" type="button" data-back>Back to right now</button></p>`;
+}
+function cardOzone() {
+  const O = AT.OZ;
+  if (!O) return '<h3>Ozone hole</h3><p class="note">The ozone data did not load.</p><p><button class="link" type="button" data-back>Back to right now</button></p>';
+  const facts = [
+    ['Area under 220 DU', O.hole ? `${O.area.toFixed(1)} <small>million km²</small>` : `${O.area.toFixed(1)} <small>million km², no hole</small>`],
+    ['Lowest column', O.min != null ? `${Math.round(O.min)} DU <small>${O.minAt ? llStr(O.minAt[0], O.minAt[1]) : ''}</small>` : '–'],
+    ['Mean south of 60° S', O.mean60 != null ? `${Math.round(O.mean60)} DU` : '–'],
+    ['Seen', O.cover != null ? `${Math.round(O.cover * 100)}% <small>of the cap south of 45° S</small>` : '–'],
+  ];
+  const head = cardHead({
+    name: O.hole ? 'Ozone hole' : 'No ozone hole now', kind: 'Ozone', sw: tokens.ozone, cls: 'Antarctic ozone hole', note: `${OZ_DAY} (UTC day)`,
+    how: 'measured', prov: `total ozone from ${esc(O.inst)}, one UTC day, nightly copy ${prov('nightly')}`,
+    ladder: '<b>15–35 km</b> above the ground · the ozone layer; most of the column, and nearly all the loss, sits at about 15–25 km. The satellite measures the whole column, so the height is typical.',
+  });
+  return `${head}
+    <dl>${facts.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')}</dl>
+    <p class="cap">${O.hole ? `On the south cap: the area where the total ozone column is under 220 DU, its edge drawn stronger, and the lowest value.` : 'The hole opens in August and September and closes in November or December; this day no area was under 220 DU.'} DU, the Dobson unit: the whole ozone column squeezed to sea-level pressure; 300 DU is a layer 3 mm thick.</p>
+    <p class="note">A UV instrument needs sunlight, so there is no ozone data in polar night (June and July south of about 70° S). The fast near-real-time product differs from the final one by about 1%. ${esc(O.credit)}.</p>
     <p><button class="link" type="button" data-back>Back to right now</button></p>`;
 }
 function cardAurora(hemi) {
@@ -1431,9 +1502,10 @@ function renderCard() {
   const body = $('#eCardBody');
   if (!body) return;
   const s = st.sel;
-  body.innerHTML = !s ? cardRightNow() : s.type === 'storm' ? cardStorm(s.i) : s.type === 'place' ? cardPlace(s.lat, s.lon) : cardAurora(s.hemi);
+  body.innerHTML = !s ? cardRightNow() : s.type === 'storm' ? cardStorm(s.i) : s.type === 'place' ? cardPlace(s.lat, s.lon) : s.type === 'ozone' ? cardOzone() : cardAurora(s.hemi);
   if (!s) tickCard(body); else cardShown.clear();
   body.querySelectorAll('[data-storm]').forEach((b) => b.addEventListener('click', () => selectStorm(+b.dataset.storm)));
+  body.querySelectorAll('[data-ozone]').forEach((b) => b.addEventListener('click', openOzone));
   body.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => { st.sel = null; st.emph.focus = -1; K.setUrl({ obj: null }); renderCard(); redraw(); }));
   const rc = body.querySelector('#eRate');
   if (rc && s && s.type === 'storm') rateS = K.setupCanvas(rc, (x) => drawRate(x, CELLS[s.i]));
@@ -1830,15 +1902,18 @@ function presets() {
 function searchItems(q) {
   const v = q.trim().toLowerCase(), out = [];
   const storm = (i) => ({ label: CELLS[i].name.replace(/^Storm over /, 'Storm: '), color: tokens.ember, meta: `peak ~${fmtN(CELLS[i].peak)} flashes/h`, pick: () => { setT(T0 + CELLS[i].peakH * 3600); selectStorm(i); } });
+  const ozItem = () => ({ label: AT.OZ.hole ? 'Ozone hole' : 'No ozone hole now', color: tokens.ozone, meta: `${AT.OZ.area.toFixed(1)} million km², ${OZ_DAY}`, pick: openOzone });
   const aur = (hemi) => ({ label: hemi > 0 ? 'Northern lights' : 'Southern lights', color: tokens.aurora, meta: 'aurora oval, model', pick: () => openAurora(hemi) });
   if (!v) {
     CELLS.slice(0, 3).forEach((c, i) => out.push(storm(i)));
     const n = lastOf(SW.hpN), s = lastOf(SW.hpS);
     out.push(aur(!s || (n && n[1] >= s[1]) ? 1 : -1));
+    if (AT.OZ && AT.OZ.hole) out.push(ozItem());
     return out;
   }
   CELLS.forEach((c, i) => { if (out.length < 6 && c.name.toLowerCase().includes(v)) out.push(storm(i)); });
   for (const h of [1, -1]) if ((h > 0 ? 'northern lights' : 'southern lights').includes(v)) out.push(aur(h));
+  if (AT.OZ && 'ozone hole'.includes(v) && v.length >= 2) out.push(ozItem());
   for (const p of PICK) if (out.length < 8 && p.label.toLowerCase().includes(v)) out.push({ label: p.label, color: 'var(--gold)', meta: `${Math.abs(p.lat).toFixed(0)}° ${p.lat >= 0 ? 'N' : 'S'}, ${Math.abs(p.lon).toFixed(0)}° ${p.lon >= 0 ? 'E' : 'W'}`, pick: () => { st.sel = { type: 'place', lat: p.lat, lon: p.lon }; renderCard(); flyTo(p.lat, p.lon, Math.max(view.k, 2)); } });
   return out;
 }
@@ -1895,7 +1970,7 @@ async function build() {
   readColors();
   imgs = await loadImages();
   G = EG.initGl($('#earthGl'));
-  if (G) { EG.uploadImage(G, 0, imgs.lights); EG.uploadImage(G, 1, imgs.land); $('#earthGl').addEventListener('snapshot', drawGl); }
+  if (G) { EG.uploadImage(G, 0, imgs.lights); EG.uploadImage(G, 1, imgs.land); EG.uploadOzone(G, AT.OZ ? AT.OZ.mask : new Uint8Array(4), AT.OZ ? AT.OZ.w : 2, AT.OZ ? AT.OZ.h : 2); $('#earthGl').addEventListener('snapshot', drawGl); }
   else glFail = 'WebGL is not available here, so the globe is drawn once per view without the aurora shells.';
   pill = SC.makePill($('#eTools'), { onToggle: toggleWhy, onBack: toggleWhy });
   whyEl = document.createElement('div');
@@ -1926,7 +2001,7 @@ async function enter(objId) {
     await build();
   }
   if (!entered) return;
-  K.shell.setSearch({ items: searchItems, empty: 'No storm or place matches. Try Northern lights.' }, 'Search a storm or a place');
+  K.shell.setSearch({ items: searchItems, empty: 'No storm or place matches. Try Northern lights or Ozone hole.' }, 'Search a storm or a place');
   drawnFlashes = 0; eggs.count = 0; eggs.last = null; eggList.length = 0; eggQueue.length = 0;
   const params = new URLSearchParams(location.search);
   if (objId) { const i = CELLS.findIndex((c) => c.name === objId); if (i >= 0) st.sel = { type: 'storm', i }; }
