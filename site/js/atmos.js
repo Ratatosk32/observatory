@@ -3,8 +3,8 @@ import * as K from './kit.js';
 const opt = (url) => K.loadJson(url).catch(() => null);
 
 export const ATM = await (async () => {
-  const [clouds, ozone, cyclones] = await Promise.all([opt('data/atmos-clouds.json'), opt('data/atmos-ozone.json'), opt('data/atmos-cyclones.json')]);
-  return { clouds, ozone, cyclones };
+  const [clouds, ozone, cyclones, wind] = await Promise.all([opt('data/atmos-clouds.json'), opt('data/atmos-ozone.json'), opt('data/atmos-cyclones.json'), opt('data/atmos-wind.json')]);
+  return { clouds, ozone, cyclones, wind };
 })();
 
 export const TOP_SOURCE = { G19: 'GOES-East ABI', G18: 'GOES-West ABI', MTI1: 'MTG FCI' };
@@ -222,4 +222,25 @@ export function windAt(L, lat, lon) {
   const at = (A, y, x) => A[y * L.nlon + x];
   const bil = (A) => (at(A, y0, x0) * (1 - wx) + at(A, y0, x1) * wx) * (1 - wy) + (at(A, y0 + 1, x0) * (1 - wx) + at(A, y0 + 1, x1) * wx) * wy;
   return [bil(L.u), bil(L.v)];
+}
+
+const EPOCH_1990 = 631152000;
+export const WIND = (() => {
+  const W = ATM.wind;
+  if (!W) return null;
+  const cells = (W.cells || []).filter((r) => r.length >= 5 && Number.isFinite(r[2]) && Number.isFinite(r[3])).map(([lat, lon, u, v, mx, t]) => ({ lat, lon, u, v, max: mx, t: Number.isFinite(t) ? t + EPOCH_1990 : null }));
+  const ts = cells.map((c) => c.t).filter((t) => t != null);
+  return { cells, reason: W.reason || '', grid: W.grid || 0.5, t0: ts.length ? Math.min(...ts) : null, t1: ts.length ? Math.max(...ts) : null };
+})();
+
+export function windNear(lat, lon, km) {
+  if (!WIND) return null;
+  const D = Math.PI / 180;
+  let best = null;
+  for (const c of WIND.cells) {
+    if (Math.abs(c.lat - lat) > km / 100) continue;
+    const d = 6371 * Math.acos(Math.min(1, Math.sin(lat * D) * Math.sin(c.lat * D) + Math.cos(lat * D) * Math.cos(c.lat * D) * Math.cos((c.lon - lon) * D)));
+    if (d <= km && (!best || (c.max || 0) > (best.max || 0))) best = { ...c, d };
+  }
+  return best;
 }

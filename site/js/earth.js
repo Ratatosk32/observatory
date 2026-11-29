@@ -304,7 +304,7 @@ function viewChanged() { makeBasis(); glDirty = true; visKey = ''; }
 const tokens = {};
 function readColors() {
   const cs = getComputedStyle(document.documentElement), g = (n) => cs.getPropertyValue(n).trim();
-  for (const [k, n] of [['nightSea', '--night-sea'], ['nightLand', '--night-land'], ['daySea', '--day-sea'], ['dayLand', '--day-land'], ['lights', '--lights'], ['aurora', '--aurora'], ['auroraHi', '--aurora-hi'], ['bolt', '--bolt'], ['ember', '--ember'], ['sprite', '--sprite'], ['spriteTail', '--sprite-tail'], ['live', '--live'], ['ozone', '--ozone']]) tokens[k] = g(n);
+  for (const [k, n] of [['nightSea', '--night-sea'], ['nightLand', '--night-land'], ['daySea', '--day-sea'], ['dayLand', '--day-land'], ['lights', '--lights'], ['aurora', '--aurora'], ['auroraHi', '--aurora-hi'], ['bolt', '--bolt'], ['ember', '--ember'], ['sprite', '--sprite'], ['spriteTail', '--sprite-tail'], ['live', '--live'], ['ozone', '--ozone'], ['wind', '--wind']]) tokens[k] = g(n);
   atlas = null; hazeCache.clear(); glDirty = true;
 }
 function glColors() {
@@ -929,6 +929,34 @@ async function pollCyclones() {
   cycLive.at = Date.now(); cycLive.ctl = null;
   if (entered) { if (!st.sel) renderCard(); redraw(); }
 }
+let windShown = 0;
+function drawWinds(g) {
+  windShown = 0;
+  const W = AT.WIND;
+  if (!W || !W.cells.length || !layerOn('winds')) return;
+  const selC = st.sel && st.sel.type === 'cyclone' ? cycById(st.sel.key) : null, selN = selC && (AT.cycAt(selC, cycTime()) || selC.fixes[selC.fixes.length - 1]);
+  if (view.k < 2 && !selN) return;
+  const used = new Set(), cell = 9, sc = 0.13 * 3.6;
+  g.save(); g.strokeStyle = tokens.wind; g.lineWidth = 1.15; g.lineCap = 'round';
+  for (const c of W.cells) {
+    if (view.k < 2 && gcKm(c.lat, c.lon, selN.lat, selN.lon) > 1000) continue;
+    const p = projLL(c.lat, c.lon);
+    if (p.z <= 0.05 || p.x < 0 || p.y < 0 || p.x > box.w || p.y > box.h) continue;
+    const key = `${Math.floor(p.x / cell)},${Math.floor(p.y / cell)}`;
+    if (used.has(key)) continue;
+    used.add(key);
+    const m = Math.hypot(c.u, c.v);
+    if (m < 0.5) continue;
+    const q = projLL(c.lat + c.v / m * 0.2, c.lon + c.u / m * 0.2 / Math.max(0.2, Math.cos(c.lat * DEG)));
+    const dx = q.x - p.x, dy = q.y - p.y, k = Math.hypot(dx, dy) || 1, ln = 2.5 + m * sc, x1 = p.x + dx / k * ln, y1 = p.y + dy / k * ln, a = Math.atan2(dy, dx);
+    g.globalAlpha = 0.6 + 0.4 * clamp(m / 25, 0, 1);
+    g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(x1, y1);
+    g.moveTo(x1, y1); g.lineTo(x1 - 2.6 * Math.cos(a - 0.55), y1 - 2.6 * Math.sin(a - 0.55));
+    g.stroke();
+    windShown++;
+  }
+  g.restore();
+}
 function drawOzoneMarks(g, cc, ca) {
   const O = AT.OZ;
   if (!O || !O.hole || !layerOn('ozone') || box.capR < 60) return;
@@ -973,6 +1001,7 @@ function drawOverlay(now) {
   drawFlashes(g, now);
   drawEggs(g, now);
   drawRings(g);
+  drawWinds(g);
   drawCyclones(g);
   drawFrameBits(g);
   if (!box.phone) {
@@ -1416,7 +1445,7 @@ function selectStorm(i, fly = true) {
 
 function legend() {
   const c = C();
-  $('#eLegend').innerHTML = `<span class="k"><span class="sw" style="background:${tokens.bolt};box-shadow:0 0 0 3px ${tokens.ember}66"></span>flash (${LI_ON ? 'GOES GLM, MTG LI' : 'GOES GLM'})</span><span class="k"><span class="sw" style="background:${tokens.ember}"></span>last hour</span><span class="k"><span class="sw" style="background:${tokens.aurora}"></span>aurora chance 10–50% <small class="prov model" title="model">◆</small></span>${AT.OZ && AT.OZ.hole && layerOn('ozone') ? `<span class="k"><span class="sw" style="background:${tokens.ozone}"></span>ozone under 220 DU, ${OZ_DAY}</span>` : ''}${layerOn('flow') && flow.data ? `<span class="k"><span class="sw" style="background:${c.ink3}"></span>wind flow, GFS ${flowLvl() === 'jet' ? '250 hPa' : '10 m'} <small class="prov model" title="model">◆</small> streaks not to time scale</span>` : ''}<span class="k"><span class="sw sq hatchsw"></span>no open lightning data</span><span class="k"><span class="sw ring" style="border-color:${c.gold}"></span>geomagnetic pole</span>`;
+  $('#eLegend').innerHTML = `<span class="k"><span class="sw" style="background:${tokens.bolt};box-shadow:0 0 0 3px ${tokens.ember}66"></span>flash (${LI_ON ? 'GOES GLM, MTG LI' : 'GOES GLM'})</span><span class="k"><span class="sw" style="background:${tokens.ember}"></span>last hour</span><span class="k"><span class="sw" style="background:${tokens.aurora}"></span>aurora chance 10–50% <small class="prov model" title="model">◆</small></span>${AT.OZ && AT.OZ.hole && layerOn('ozone') ? `<span class="k"><span class="sw" style="background:${tokens.ozone}"></span>ozone under 220 DU, ${OZ_DAY}</span>` : ''}${AT.WIND && AT.WIND.cells.length && layerOn('winds') ? `<span class="k"><span class="sw" style="background:${tokens.wind}"></span>ocean wind, ASCAT, measured</span>` : ''}${layerOn('flow') && flow.data ? `<span class="k"><span class="sw" style="background:${c.ink3}"></span>wind flow, GFS ${flowLvl() === 'jet' ? '250 hPa' : '10 m'} <small class="prov model" title="model">◆</small> streaks not to time scale</span>` : ''}<span class="k"><span class="sw sq hatchsw"></span>no open lightning data</span><span class="k"><span class="sw ring" style="border-color:${c.gold}"></span>geomagnetic pole</span>`;
 }
 
 function kpStr(kp) {
@@ -1684,6 +1713,8 @@ function cardCyclone(key) {
     ['Position', llStr(v.lat, v.lon)],
     ['Track', `${day(c.t0)} – ${day(c.t1)} <small>${c.fixes.length} fixes</small>`],
   ];
+  const wn = AT.windNear(v.lat, v.lon, 300);
+  if (wn) facts.push(['Ocean wind, ASCAT', `${Math.round((wn.max || Math.hypot(wn.u, wn.v)) * 3.6)} km/h max <small>${wn.t ? `${hhmm(wn.t)} UTC ${day(wn.t)}` : ''}</small>`]);
   const agencyLink = c.avg.by === 'NHC' ? { label: 'NHC advisories', href: 'https://www.nhc.noaa.gov/' } : c.avg.min === 1 ? { label: 'JTWC warnings', href: 'https://www.metoc.navy.mil/jtwc/jtwc.html' } : { label: 'GDACS event', href: 'https://www.gdacs.org/' };
   const srcTrack = c.src === 'ibtracs' ? 'best track from IBTrACS ACTIVE (provisional), 6-hourly' : 'track from GDACS';
   const head = cardHead({
@@ -1697,6 +1728,7 @@ function cardCyclone(key) {
     <canvas class="ehero" id="eCyc" aria-label="Wind of ${esc(c.name)} along its track, with the map's time"></canvas>
     <p class="cap hero-cap">Agency best-track wind every 6 hours. Gold line: the time on the map.${fc ? ' On the globe, dashed: the forecast track and its cone, which holds the centre about two times in three; it says nothing about the storm’s size.' : ''}</p>
     <dl>${facts.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')}</dl>
+    ${wn ? '<h4>Around it</h4><p class="cap">Arrows: wind 10 m above the sea measured by ASCAT on Metop-B and -C over the last 24 hours, on a 0.5° grid; blank where the satellites did not look. Longer and brighter is stronger. Above about 110 km/h (30 m/s) ASCAT reads low, and it sees nothing over land, sea ice or close to coasts. ASCAT winds: EUMETSAT OSI SAF, produced by KNMI.</p>' : ''}
     <p class="note">Winds are as each agency gives them: JTWC and NHC average over 1 minute, the regional centres over 10 minutes (about 7–12% lower for the same storm). Positions and winds are analyses from satellite estimates, scatterometers and, in the Atlantic, aircraft. This page is not a warning service; follow the official agency. Tropical cyclones: GDACS (European Commission JRC, UN OCHA, UNOSAT); Joint Typhoon Warning Center; NOAA National Hurricane Center; IBTrACS v04r01 (NOAA NCEI; Knapp et al. 2010).</p>
     <p><button class="link" type="button" data-back>Back to right now</button></p>`;
 }
