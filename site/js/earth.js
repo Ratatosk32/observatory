@@ -32,6 +32,9 @@ const LAYER_KEY = 'observatory.earth.layers';
 const LAYER_DEFAULT = { ozone: true, cyclones: true, winds: true, flow: false };
 const layers = (() => { try { return { ...LAYER_DEFAULT, ...JSON.parse(localStorage.getItem(LAYER_KEY) || '{}') }; } catch { return { ...LAYER_DEFAULT }; } })();
 const layerOn = (id) => !!layers[id];
+let CYC = AT.buildCyclones(null);
+const cycLive = { at: 0, timer: 0, ctl: null, ok: null };
+let cycList = [], cycLabels = [];
 const OZ_DAY = AT.OZ ? (() => { const d = new Date(`${AT.OZ.day}T00:00:00Z`); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; })() : '';
 const TOP_WORDS = 'from the satellite’s infrared and a model temperature profile';
 
@@ -782,6 +785,95 @@ function drawFrameBits(g) {
   }
   g.restore();
 }
+const cycTime = () => (st.live ? nowS() : st.t);
+function cycAlive(t = cycTime()) { return CYC.map((c) => ({ c, now: AT.cycAt(c, t) })).filter((x) => x.now); }
+function cycById(key) { return CYC.find((c) => c.key === key) || null; }
+function pathLL(g, pts) {
+  let on = false;
+  g.beginPath();
+  for (const [la, lo] of pts) {
+    const p = projLL(la, lo);
+    if (p.z <= 0.03) { on = false; continue; }
+    if (on) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y);
+    on = true;
+  }
+}
+function drawCycGlyph(g, x, y, south, spin, r) {
+  g.save(); g.translate(x, y); g.rotate(spin); if (south) g.scale(-1, 1);
+  g.beginPath(); g.arc(0, 0, r, 0, 6.2832); g.stroke();
+  for (const a0 of [0, Math.PI]) {
+    g.beginPath();
+    for (let k = 0; k <= 12; k++) { const rr = r + k * r * 0.14, a = a0 - k * 0.13; if (k) g.lineTo(rr * Math.cos(a), rr * Math.sin(a)); else g.moveTo(rr * Math.cos(a), rr * Math.sin(a)); }
+    g.stroke();
+  }
+  g.restore();
+}
+function drawCyclones(g) {
+  cycList = []; cycLabels = [];
+  if (!layerOn('cyclones') || !CYC.length) return;
+  const c0 = C(), t = cycTime(), sel = st.sel && st.sel.type === 'cyclone' ? st.sel.key : null;
+  const spin = st.playing && !K.reduceMotion ? (performance.now() / 8000) * 6.2832 : 0;
+  g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const c of CYC) {
+    const now = AT.cycAt(c, t), past = c.fixes.filter((f) => f.t <= t);
+    if (!past.length || (!now && t - c.t1 > 14 * 86400)) continue;
+    const isSel = c.key === sel, dim = now ? 1 : 0.35;
+    g.strokeStyle = c0.ink; g.fillStyle = c0.ink; g.lineWidth = 1.4; g.globalAlpha = (isSel ? 0.85 : 0.65) * dim;
+    const pts = past.map((f) => [f.lat, f.lon]);
+    if (now) pts.push([now.lat, now.lon]);
+    pathLL(g, pts); g.stroke();
+    for (const f of past) { const p = projLL(f.lat, f.lon); if (p.z > 0.03) { g.beginPath(); g.arc(p.x, p.y, (0.7 + (f.kt || 30) / 90) * Math.min(1.3, Math.sqrt(view.k)), 0, 6.2832); g.fill(); } }
+    if (!now) continue;
+    const fc = AT.cycForecast(c, t);
+    if (fc) {
+      g.globalAlpha = 0.07; g.fillStyle = c0.ink;
+      if (fc.cone) { pathLL(g, fc.cone); g.fill(); }
+      g.globalAlpha = 0.75; g.strokeStyle = c0.ink2; g.lineWidth = 1.1; g.setLineDash([4, 3]);
+      if (fc.cone) { pathLL(g, fc.cone); g.stroke(); }
+      g.setLineDash([2, 3]); pathLL(g, [[now.lat, now.lon], ...fc.pts.map((q) => [q[0], q[1]])]); g.stroke(); g.setLineDash([]);
+      const tip = fc.pts[fc.pts.length - 1], tp = tip && projLL(tip[0], tip[1]);
+      if (tp && tp.z > 0.05 && (isSel || view.k >= 2)) text(g, 'forecast ◆', tp.x + 6, tp.y + 4, { size: 11, weight: 600, color: c0.ink2, halo: true });
+    }
+    const p = projLL(now.lat, now.lon);
+    if (p.z <= 0.05) continue;
+    g.globalAlpha = 1; g.strokeStyle = c0.ink; g.lineWidth = 1.7;
+    drawCycGlyph(g, p.x, p.y, now.lat < 0, spin * (now.lat < 0 ? 1 : -1), 5.5);
+    if (isSel) { g.strokeStyle = c0.hi; g.lineWidth = 2; g.beginPath(); g.arc(p.x, p.y, 15, 0, 6.2832); g.stroke(); }
+    cycList.push({ key: c.key, x: p.x, y: p.y });
+    if (isSel || !box.phone || view.k >= 2) {
+      const cls = AT.classOf(now.kt, c.avg) || AT.CLASS_WORD[(c.g && c.g.cls) || ''] || '';
+      text(g, c.name, p.x + 13, p.y - 8, { size: 12.5, weight: 600, color: c0.ink, halo: true });
+      g.font = K.font(12.5, 600); cycLabels.push([p.x + 13, p.y - 20, p.x + 13 + g.measureText(c.name).width, p.y - 5, c.name]);
+      if (cls) text(g, cls, p.x + 13, p.y + 7, { size: 11, color: c0.ink2, halo: true });
+    }
+  }
+  g.restore();
+}
+function hitCyclone(x, y, r) {
+  let best = null, bd = r * r;
+  for (const s of cycList) { const d = (s.x - x) ** 2 + (s.y - y) ** 2; if (d < bd) { bd = d; best = s; } }
+  return best;
+}
+function selectCyclone(key, fly = true) {
+  const c = cycById(key);
+  if (!c) return;
+  st.sel = { type: 'cyclone', key };
+  K.setUrl({ obj: null });
+  renderCard();
+  const now = AT.cycAt(c, cycTime()) || c.fixes[c.fixes.length - 1];
+  if (fly) flyTo(now.lat, now.lon, Math.max(view.k, 2.2)); else redraw();
+}
+async function pollCyclones() {
+  if (!entered || document.hidden || !live.enabled || cycLive.ctl) return;
+  if (Date.now() - cycLive.at < 15 * 60000) return;
+  cycLive.ctl = new AbortController();
+  try {
+    const got = await AT.fetchGdacsLive(cycLive.ctl.signal);
+    CYC = AT.buildCyclones(got); cycLive.ok = true;
+  } catch { cycLive.ok = false; }
+  cycLive.at = Date.now(); cycLive.ctl = null;
+  if (entered) { if (!st.sel) renderCard(); redraw(); }
+}
 function drawOzoneMarks(g, cc, ca) {
   const O = AT.OZ;
   if (!O || !O.hole || !layerOn('ozone') || box.capR < 60) return;
@@ -825,6 +917,7 @@ function drawOverlay(now) {
   drawFlashes(g, now);
   drawEggs(g, now);
   drawRings(g);
+  drawCyclones(g);
   drawFrameBits(g);
   if (!box.phone) {
     text(g, fmtUtc(st.live ? nowS() : st.t), 16, box.h - 30, { size: 16, weight: 600, color: c.ink, halo: true });
@@ -907,6 +1000,7 @@ export function ladder() {
     const top = TOPS[st.sel.i], label = CELLS[st.sel.i].name;
     sel = top ? { km: top.km, comovingKm: null, z: null, label, how: 'indirect', words: `storm top ${TOP_WORDS}`, note: 'storm top' } : { km: 12, comovingKm: null, z: null, label, how: 'typical', words: 'typical storm top; no cloud-height data for this storm', note: 'above the ground' };
   } else if (st.sel && st.sel.type === 'place' && st.sel.top) sel = { km: st.sel.top.km, comovingKm: null, z: null, label: 'Cloud top here', how: 'indirect', words: `cloud top ${TOP_WORDS}`, note: 'cloud top' };
+  else if (st.sel && st.sel.type === 'cyclone' && cycById(st.sel.key)) sel = { km: 15, comovingKm: null, z: null, label: cycById(st.sel.key).name, how: 'typical', words: 'typical top of a tropical cyclone’s clouds; no cloud-height data for it yet', note: 'cloud top' };
   else if (st.sel && st.sel.type === 'ozone') sel = { km: 20, comovingKm: null, z: null, label: 'Ozone hole', how: 'typical', words: 'the ozone layer, most of it at 15–25 km; the satellite measures the whole column', note: 'ozone layer' };
   else if (st.sel && st.sel.type === 'aurora') sel = { km: 110, comovingKm: null, z: null, label: st.sel.hemi > 0 ? 'Northern lights' : 'Southern lights', how: 'model', words: 'the green aurora shell, from the OVATION model', note: 'above the ground' };
   return { band: [5, 1.6e6], view: auroraOnly ? [100, 300] : [8, 300], also: l1 ? [1.4e6, 1.6e6] : null, rest: 110, sel };
@@ -914,7 +1008,11 @@ export function ladder() {
 export function screenOf(sel = st.sel) {
   if (!built || !basis || !box.w || !sel) return null;
   let xy = null, color = 'var(--gold)';
-  if (sel.type === 'ozone') {
+  if (sel.type === 'cyclone') {
+    const c = cycById(sel.key), n = c && (AT.cycAt(c, cycTime()) || c.fixes[c.fixes.length - 1]);
+    color = C().ink;
+    if (n) { const p = projLL(n.lat, n.lon); if (p.z > 0) xy = [p.x, p.y]; }
+  } else if (sel.type === 'ozone') {
     color = tokens.ozone;
     if (capA() > 0.5) xy = box.capS;
     else { const p = projLL(-82, view.lon); if (p.z > 0) xy = [p.x, p.y]; }
@@ -1166,6 +1264,8 @@ function nearbyFlashes(lat, lon, t) {
 function hover(p, e) {
   const cv = $('#earthGl'), s = st.live ? null : hitStorm(p[0], p[1], 10), cap = capHit(p[0], p[1]);
   cv.classList.toggle('hot', !!s || !!cap);
+  const cy = hitCyclone(p[0], p[1], 20);
+  if (cy) { const c = cycById(cy.key), n = c && AT.cycAt(c, cycTime()); cv.classList.add('hot'); if (c) K.showTip(`<b>${esc(c.name)}</b><br>${esc(AT.BASIN[c.basin] || '')}${n && n.kt != null ? ` · ${Math.round(n.kt * AT.KT_KMH)} km/h (${c.avg.min}-min)` : ''}`, e.clientX, e.clientY); return; }
   if (s) { const c = CELLS[s.i]; K.showTip(`<b>${esc(c.name)}</b><br>~${fmtN(s.n)} flashes in this hour · ${SAT_LABEL[c.sat] || c.sat}`, e.clientX, e.clientY); return; }
   if (cap) { K.showTip(`<b>${cap > 0 ? 'Northern' : 'Southern'} aurora oval</b><br>Seen from above the pole, noon at top. Click to fly there.`, e.clientX, e.clientY); return; }
   const ll = invert(p[0], p[1]);
@@ -1177,6 +1277,8 @@ function hover(p, e) {
   K.showTip(rows.join('<br>'), e.clientX, e.clientY);
 }
 function click(p) {
+  const cy = hitCyclone(p[0], p[1], 20);
+  if (cy) { selectCyclone(cy.key, false); return; }
   if (ozoneHit(p)) { openOzone(); return; }
   const cap = capHit(p[0], p[1]);
   if (cap) { openAurora(cap); return; }
@@ -1322,9 +1424,19 @@ function cardRightNow() {
     <div class="chead"><p class="ch-links"><a href="https://www.swpc.noaa.gov/" target="_blank" rel="noopener">NOAA SWPC <span aria-hidden="true">↗</span></a><a href="${SWPC_AURORA}" target="_blank" rel="noopener">Aurora forecast <span aria-hidden="true">↗</span></a></p></div>`;
 }
 function atmosHooks() {
-  const O = AT.OZ, items = [];
+  const O = AT.OZ, items = [], t = cycTime();
+  let note = '';
+  if (layerOn('cyclones')) {
+    const alive = cycAlive(t);
+    for (const { c, now } of alive.slice(0, 3)) items.push(`<li><button type="button" data-cyc="${esc(c.key)}"><span class="sw" style="background:var(--ink)"></span><b>${esc(c.name)}</b><span class="why"><span>${esc(AT.BASIN[c.basin] || '')}${now.kt != null ? ` · ${Math.round(now.kt * AT.KT_KMH)} km/h, ${c.avg.min}-min` : ''}</span></span></button></li>`);
+    if (!alive.length) {
+      const last = CYC.filter((c) => c.t1 <= t).sort((a, b) => b.t1 - a.t1)[0];
+      const d = last ? dOf(last.t1) : null;
+      note = `<p class="cap">No tropical cyclone is active ${st.live ? 'anywhere right now' : 'at the map’s time'}.${last ? ` Last: <button class="link" type="button" data-cyc="${esc(last.key)}">${esc(last.name)}</button>, ${esc(AT.BASIN[last.basin] || '')}, to ${d.getUTCDate()} ${MON[d.getUTCMonth()]}.` : ''}</p>`;
+    }
+  }
   if (O && layerOn('ozone')) items.push(`<li><button type="button" data-ozone><span class="sw" style="background:${tokens.ozone}"></span><b>${O.hole ? 'Ozone hole' : 'No ozone hole now'}</b><span class="why"><span>${O.area.toFixed(1)} million km² under 220 DU · ${OZ_DAY}</span></span></button></li>`);
-  return items.length ? `<h4>Higher up</h4><ul class="hooks">${items.join('')}</ul>` : '';
+  return items.length || note ? `<h4>Weather and ozone</h4>${items.length ? `<ul class="hooks">${items.join('')}</ul>` : ''}${note}` : '';
 }
 const SWPC_AURORA = 'https://www.swpc.noaa.gov/products/aurora-30-minute-forecast';
 const IMAGERY = { G19: ['GOES imagery', 'https://www.star.nesdis.noaa.gov/GOES/index.php'], G18: ['GOES imagery', 'https://www.star.nesdis.noaa.gov/GOES/index.php'], MTI1: ['EUMETView', 'https://view.eumetsat.int/'] };
@@ -1437,6 +1549,62 @@ function cardPlace(lat, lon) {
     <p class="note">City lights from 2016 composites, not tonight.</p>
     <p><button class="link" type="button" data-back>Back to right now</button></p>`;
 }
+function drawCycWind(s, c) {
+  const g = s.ctx;
+  g.clearRect(0, 0, s.w, s.h);
+  if (!c || !s.w) return;
+  const cc = C(), F = c.fixes.filter((f) => f.kt != null);
+  if (!F.length) { text(g, 'no wind values in this track', s.w / 2, s.h / 2, { size: 11, color: cc.ink3, align: 'center' }); return; }
+  const t0 = F[0].t, t1 = Math.max(F[F.length - 1].t + 3600, Math.min(cycTime(), F[F.length - 1].t + 86400));
+  const L = 36, R = 6, T = 10, B = 18, W = s.w - L - R, H = s.h - T - B;
+  const top = Math.max(150, Math.ceil(Math.max(...F.map((f) => f.kt * AT.KT_KMH)) / 50) * 50);
+  const x = (t) => L + (t - t0) / Math.max(1, t1 - t0) * W, y = (v) => T + H - v / top * H;
+  g.strokeStyle = cc.grid; g.lineWidth = 1; g.beginPath(); g.moveTo(L, y(0) + 0.5); g.lineTo(L + W, y(0) + 0.5); g.stroke();
+  g.setLineDash([2, 3]); g.strokeStyle = cc.ink3; g.beginPath(); g.moveTo(L, y(119)); g.lineTo(L + W, y(119)); g.stroke(); g.setLineDash([]);
+  text(g, '119 km/h, hurricane force', L + 2, y(119) - 3, { size: 10.5, color: cc.ink3 });
+  text(g, `${top}`, L - 4, y(top) + 4, { size: 10.5, color: cc.ink3, align: 'right' });
+  text(g, '0', L - 4, y(0) + 3, { size: 10.5, color: cc.ink3, align: 'right' });
+  text(g, 'km/h', L + W, T + 9, { size: 10.5, color: cc.ink3, align: 'right' });
+  for (let d = Math.ceil(t0 / 86400) * 86400; d <= t1; d += 86400 * Math.max(1, Math.round((t1 - t0) / 86400 / 5))) {
+    const dd = dOf(d);
+    text(g, `${dd.getUTCDate()} ${MON[dd.getUTCMonth()]}`, x(d), s.h - 4, { size: 10.5, color: cc.ink3, align: 'center' });
+  }
+  g.strokeStyle = cc.ink; g.fillStyle = cc.ink; g.lineWidth = 1.6; g.beginPath();
+  F.forEach((f, i) => (i ? g.lineTo(x(f.t), y(f.kt * AT.KT_KMH)) : g.moveTo(x(f.t), y(f.kt * AT.KT_KMH))));
+  g.stroke();
+  const tc = cycTime(), xc = x(tc);
+  if (xc >= L - 1 && xc <= L + W + 1) { g.strokeStyle = cc.gold; g.lineWidth = 1.5; g.beginPath(); g.moveTo(xc, T - 4); g.lineTo(xc, y(0)); g.stroke(); }
+}
+function cardCyclone(key) {
+  const c = cycById(key);
+  if (!c) return '<h3>Cyclone</h3><p class="note">This cyclone is not in the data any more.</p><p><button class="link" type="button" data-back>Back to right now</button></p>';
+  const t = cycTime(), now = AT.cycAt(c, t), last = c.fixes[c.fixes.length - 1], mv = AT.cycMotion(c, t), fc = AT.cycForecast(c, t);
+  const day = (x) => { const d = dOf(x); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
+  const v = now || last, kmh = v.kt != null ? Math.round(v.kt * AT.KT_KMH) : null, cls = AT.classOf(v.kt, c.avg) || AT.CLASS_WORD[(c.g && c.g.cls) || ''] || null;
+  const facts = [
+    [now ? 'Wind at the map’s time' : `Last wind, ${day(last.t)}`, kmh != null ? `${kmh} km/h <small>${c.avg.min}-min, ${esc(c.avg.by)}</small>` : 'not in this feed'],
+    ['Pressure', v.hpa != null ? `${Math.round(v.hpa)} hPa` : '–'],
+    ['Peak', c.peakKmh != null ? `${Math.round(c.peakKmh)} km/h <small>${c.peakAt ? day(c.peakAt) : ''}</small>` : '–'],
+    ['Moving', now && mv ? `${mv.dir} at ${Math.round(mv.kmh)} km/h` : '–'],
+    ['Position', llStr(v.lat, v.lon)],
+    ['Track', `${day(c.t0)} – ${day(c.t1)} <small>${c.fixes.length} fixes</small>`],
+  ];
+  const agencyLink = c.avg.by === 'NHC' ? { label: 'NHC advisories', href: 'https://www.nhc.noaa.gov/' } : c.avg.min === 1 ? { label: 'JTWC warnings', href: 'https://www.metoc.navy.mil/jtwc/jtwc.html' } : { label: 'GDACS event', href: 'https://www.gdacs.org/' };
+  const srcTrack = c.src === 'ibtracs' ? 'best track from IBTrACS ACTIVE (provisional), 6-hourly' : 'track from GDACS';
+  const head = cardHead({
+    name: c.name, kind: 'Cyclone', sw: 'var(--ink)', cls: esc(AT.BASIN[c.basin] || c.basin), note: now ? esc(cls || 'active') : `ended ${day(c.t1)}`,
+    how: 'indirect', prov: `${srcTrack}, agency analyses · ${c.live ? `live from GDACS ${prov('live')}` : `nightly copy ${prov('nightly')}`}${fc ? ` · forecast cone ${prov('model')}` : ''}`,
+    ladder: '<b>≈ 15 km</b> above the sea · a typical top of a tropical cyclone’s clouds; no cloud-height data for it yet',
+    links: [agencyLink],
+  });
+  return `${head}
+    <h4>Wind along the track</h4>
+    <canvas class="ehero" id="eCyc" aria-label="Wind of ${esc(c.name)} along its track, with the map's time"></canvas>
+    <p class="cap hero-cap">Agency best-track wind every 6 hours. Gold line: the time on the map.${fc ? ' On the globe, dashed: the forecast track and its cone, which holds the centre about two times in three; it says nothing about the storm’s size.' : ''}</p>
+    <dl>${facts.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')}</dl>
+    <p class="note">Winds are as each agency gives them: JTWC and NHC average over 1 minute, the regional centres over 10 minutes (about 7–12% lower for the same storm). Positions and winds are analyses from satellite estimates, scatterometers and, in the Atlantic, aircraft. This page is not a warning service; follow the official agency. Tropical cyclones: GDACS (European Commission JRC, UN OCHA, UNOSAT); Joint Typhoon Warning Center; NOAA National Hurricane Center; IBTrACS v04r01 (NOAA NCEI; Knapp et al. 2010).</p>
+    <p><button class="link" type="button" data-back>Back to right now</button></p>`;
+}
 function cardOzone() {
   const O = AT.OZ;
   if (!O) return '<h3>Ozone hole</h3><p class="note">The ozone data did not load.</p><p><button class="link" type="button" data-back>Back to right now</button></p>';
@@ -1502,10 +1670,13 @@ function renderCard() {
   const body = $('#eCardBody');
   if (!body) return;
   const s = st.sel;
-  body.innerHTML = !s ? cardRightNow() : s.type === 'storm' ? cardStorm(s.i) : s.type === 'place' ? cardPlace(s.lat, s.lon) : s.type === 'ozone' ? cardOzone() : cardAurora(s.hemi);
+  body.innerHTML = !s ? cardRightNow() : s.type === 'storm' ? cardStorm(s.i) : s.type === 'place' ? cardPlace(s.lat, s.lon) : s.type === 'ozone' ? cardOzone() : s.type === 'cyclone' ? cardCyclone(s.key) : cardAurora(s.hemi);
   if (!s) tickCard(body); else cardShown.clear();
   body.querySelectorAll('[data-storm]').forEach((b) => b.addEventListener('click', () => selectStorm(+b.dataset.storm)));
   body.querySelectorAll('[data-ozone]').forEach((b) => b.addEventListener('click', openOzone));
+  body.querySelectorAll('[data-cyc]').forEach((b) => b.addEventListener('click', () => selectCyclone(b.dataset.cyc)));
+  const cyc = body.querySelector('#eCyc');
+  if (cyc && s && s.type === 'cyclone') rateS = K.setupCanvas(cyc, (x) => drawCycWind(x, cycById(s.key)));
   body.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => { st.sel = null; st.emph.focus = -1; K.setUrl({ obj: null }); renderCard(); redraw(); }));
   const rc = body.querySelector('#eRate');
   if (rc && s && s.type === 'storm') rateS = K.setupCanvas(rc, (x) => drawRate(x, CELLS[s.i]));
@@ -1902,15 +2073,18 @@ function presets() {
 function searchItems(q) {
   const v = q.trim().toLowerCase(), out = [];
   const storm = (i) => ({ label: CELLS[i].name.replace(/^Storm over /, 'Storm: '), color: tokens.ember, meta: `peak ~${fmtN(CELLS[i].peak)} flashes/h`, pick: () => { setT(T0 + CELLS[i].peakH * 3600); selectStorm(i); } });
+  const cycItem = (c) => ({ label: `Cyclone: ${c.name}`, color: 'var(--ink)', meta: `${AT.BASIN[c.basin] || ''}${AT.cycAt(c, cycTime()) ? '' : `, ended`}`, pick: () => selectCyclone(c.key) });
   const ozItem = () => ({ label: AT.OZ.hole ? 'Ozone hole' : 'No ozone hole now', color: tokens.ozone, meta: `${AT.OZ.area.toFixed(1)} million km², ${OZ_DAY}`, pick: openOzone });
   const aur = (hemi) => ({ label: hemi > 0 ? 'Northern lights' : 'Southern lights', color: tokens.aurora, meta: 'aurora oval, model', pick: () => openAurora(hemi) });
   if (!v) {
+    cycAlive().slice(0, 2).forEach(({ c }) => out.push(cycItem(c)));
     CELLS.slice(0, 3).forEach((c, i) => out.push(storm(i)));
     const n = lastOf(SW.hpN), s = lastOf(SW.hpS);
     out.push(aur(!s || (n && n[1] >= s[1]) ? 1 : -1));
     if (AT.OZ && AT.OZ.hole) out.push(ozItem());
     return out;
   }
+  CYC.forEach((c) => { if (out.length < 3 && (c.name.toLowerCase().includes(v) || 'cyclone'.startsWith(v) || 'hurricane typhoon'.includes(v))) out.push(cycItem(c)); });
   CELLS.forEach((c, i) => { if (out.length < 6 && c.name.toLowerCase().includes(v)) out.push(storm(i)); });
   for (const h of [1, -1]) if ((h > 0 ? 'northern lights' : 'southern lights').includes(v)) out.push(aur(h));
   if (AT.OZ && 'ozone hole'.includes(v) && v.length >= 2) out.push(ozItem());
@@ -2001,7 +2175,7 @@ async function enter(objId) {
     await build();
   }
   if (!entered) return;
-  K.shell.setSearch({ items: searchItems, empty: 'No storm or place matches. Try Northern lights or Ozone hole.' }, 'Search a storm or a place');
+  K.shell.setSearch({ items: searchItems, empty: 'No storm, cyclone or place matches. Try Northern lights or Ozone hole.' }, 'Search a storm or a place');
   drawnFlashes = 0; eggs.count = 0; eggs.last = null; eggList.length = 0; eggQueue.length = 0;
   const params = new URLSearchParams(location.search);
   if (objId) { const i = CELLS.findIndex((c) => c.name === objId); if (i >= 0) st.sel = { type: 'storm', i }; }
@@ -2014,10 +2188,14 @@ async function enter(objId) {
     redraw();
   });
   if (live.enabled) live.start();
+  pollCyclones();
+  if (!cycLive.timer) cycLive.timer = setInterval(pollCyclones, 60000);
   if (cloudPref() && !clouds.on) setClouds(true); else cloudUi();
 }
 function leave() {
   entered = false; stopGlide(); setPlay(false); live.stop(); K.hideTip(); idleStop();
+  if (cycLive.timer) { clearInterval(cycLive.timer); cycLive.timer = 0; }
+  if (cycLive.ctl) cycLive.ctl.abort();
   if (raf) { cancelAnimationFrame(raf); raf = 0; }
 }
 
@@ -2051,6 +2229,6 @@ export const api = (K.ns.earth = {
       const p = provenanceLine(), w2 = ov.measureText(p).width;
       tags.push([16, box.h - 44, 16 + w1, box.h - 26, t], [16, box.h - 22, 16 + w2, box.h - 8, p]);
     }
-    return [{ el: $('#earthGl'), circles: caps, boxes: tags }];
+    return [{ el: $('#earthGl'), circles: caps, boxes: [...tags, ...cycLabels] }];
   }, proj: (lat, lon) => { const p = projLL(lat, lon); return [p.x, p.y, p.z]; }, get active() { return active.map((f) => [f.F.lat[f.k], f.F.lon[f.k], Math.round(performance.now() - f.born)]); },
 });

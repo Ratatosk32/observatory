@@ -3,8 +3,8 @@ import * as K from './kit.js';
 const opt = (url) => K.loadJson(url).catch(() => null);
 
 export const ATM = await (async () => {
-  const [clouds, ozone] = await Promise.all([opt('data/atmos-clouds.json'), opt('data/atmos-ozone.json')]);
-  return { clouds, ozone };
+  const [clouds, ozone, cyclones] = await Promise.all([opt('data/atmos-clouds.json'), opt('data/atmos-ozone.json'), opt('data/atmos-cyclones.json')]);
+  return { clouds, ozone, cyclones };
 })();
 
 export const TOP_SOURCE = { G19: 'GOES-East ABI', G18: 'GOES-West ABI', MTI1: 'MTG FCI' };
@@ -73,3 +73,128 @@ export const OZ = (() => {
   const src = O.src || {}, inst = /TROPOMI/i.test(src.id || '') ? 'TROPOMI on Sentinel-5P' : /OMPS/i.test(src.id || '') ? 'OMPS on NOAA-20' : src.id || 'satellite';
   return { day: O.day, mask, w: gr.nlon, h: gr.nlat, thr, area, hole: area >= 1, min: st.min_du, minAt: st.min_at, mean60: st.mean_du_south_of_60, cover: st.covered_fraction, du, inst, credit: src.credit || '' };
 })();
+
+export const BASIN = { SP: 'South Pacific', SI: 'South Indian Ocean', NI: 'North Indian Ocean', WP: 'West Pacific', EP: 'East Pacific', CP: 'Central Pacific', NA: 'North Atlantic', SA: 'South Atlantic' };
+const KMH = 1.852;
+const tOf = (x) => Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(x) ? x : `${x}Z`) / 1000;
+const keyOf = (n) => String(n || '').toLowerCase().replace(/-\d+$/, '').replace(/[^a-z0-9]/g, '');
+const nameOf = (n) => {
+  const b = String(n || '').replace(/-\d+$/, '');
+  const num = /^(\d+)-/.exec(b);
+  if (num) return `Tropical depression ${num[1]}`;
+  return b.charAt(0) + b.slice(1).toLowerCase();
+};
+const basinAt = (lat, lon) => (lat < 0 ? (lon > 135 || lon < -120 ? 'SP' : lon > 20 ? 'SI' : 'SA') : lon > 100 || lon < -180 ? 'WP' : lon > 30 ? 'NI' : lon < -140 ? 'CP' : lon < -85 ? 'EP' : 'NA');
+const avgOf = (source, basin) => (/rsmc|bom|jma|imd|fms|meteo|reunion/i.test(source || '') ? { min: 10, by: source || 'RSMC' } : { min: 1, by: source || (['NA', 'EP', 'CP'].includes(basin) ? 'NHC' : 'JTWC') });
+export const CLASS_WORD = { TD: 'tropical depression', TS: 'tropical storm', HU: 'hurricane strength', TY: 'typhoon strength' };
+
+export function classOf(kt, avg) {
+  if (kt == null) return null;
+  if (avg && avg.min === 10) return kt < 34 ? 'tropical depression' : kt < 64 ? 'tropical storm' : 'hurricane force (10-min)';
+  if (kt < 34) return 'tropical depression';
+  if (kt < 64) return 'tropical storm';
+  return `category ${kt < 83 ? 1 : kt < 96 ? 2 : kt < 113 ? 3 : kt < 137 ? 4 : 5}`;
+}
+
+function fromGdacs(g) {
+  const segs = g.trackSegments || [];
+  const past = segs.filter((x) => !x.forecast), fut = segs.filter((x) => x.forecast);
+  const chain = (list) => {
+    const pts = [];
+    for (const sg of list) for (const [lo, la] of sg.xy || []) if (!pts.some((q) => Math.abs(q[0] - la) < 1e-3 && Math.abs(q[1] - lo) < 1e-3)) pts.push([la, lo, sg.cls]);
+    return pts;
+  };
+  const adv = tOf(g.to || g.from), cur = g.lonlat ? [g.lonlat[1], g.lonlat[0]] : null;
+  const fc = chain(fut);
+  if (cur) fc.sort((a, b) => Math.hypot(a[0] - cur[0], a[1] - cur[1]) - Math.hypot(b[0] - cur[0], b[1] - cur[1]));
+  return { adv, cur, past: chain(past), fc, cls: (fut[0] || past[past.length - 1] || {}).cls || null, cone: Array.isArray(g.cone) && g.cone.length > 3 ? g.cone.map(([lo, la]) => [la, lo]) : null, source: g.source, maxKmh: g.maxWindKmh, current: g.current === true || g.current === 'true', id: g.gdacsId, episode: g.episode };
+}
+
+export function buildCyclones(liveGd) {
+  const D = ATM.cyclones || {}, out = new Map();
+  for (const r of D.recent || []) {
+    const fixes = (r.track || []).map(([t, lat, lon, kt, hpa, nat]) => ({ t: tOf(t), lat, lon, kt: Number.isFinite(kt) ? kt : null, hpa: Number.isFinite(hpa) ? hpa : null, nat })).filter((f) => Number.isFinite(f.t));
+    if (!fixes.length) continue;
+    out.set(keyOf(r.name), { key: keyOf(r.name), name: nameOf(r.name), basin: r.basin || basinAt(fixes[0].lat, fixes[0].lon), fixes, peakKt: r.peakKt, src: 'ibtracs', g: null });
+  }
+  const gd = [...(D.gdacs || []), ...(liveGd || [])];
+  for (const raw of gd) {
+    const g = fromGdacs(raw), k = keyOf(raw.name);
+    let c = out.get(k);
+    if (!c) {
+      const fixes = g.past.map(([lat, lon]) => ({ t: null, lat, lon, kt: null, hpa: null }));
+      if (g.cur) fixes.push({ t: g.adv, lat: g.cur[0], lon: g.cur[1], kt: null, hpa: null });
+      fixes.forEach((f, i) => { if (f.t == null) f.t = g.adv - (fixes.length - 1 - i) * 21600; });
+      if (!fixes.length) continue;
+      c = { key: k, name: nameOf(raw.name), basin: basinAt(fixes[0].lat, fixes[0].lon), fixes, peakKt: null, src: 'gdacs', g: null };
+      out.set(k, c);
+    }
+    if (!c.g || g.adv >= c.g.adv) c.g = g;
+    if (raw.live) c.live = true;
+  }
+  for (const c of out.values()) {
+    const lastT = c.fixes[c.fixes.length - 1].t;
+    if (c.live && c.g && c.g.cur && c.g.adv > lastT + 3600) c.fixes.push({ t: c.g.adv, lat: c.g.cur[0], lon: c.g.cur[1], kt: null, hpa: null });
+    c.avg = avgOf(c.g && c.g.source, c.basin);
+    c.t0 = c.fixes[0].t; c.t1 = c.fixes[c.fixes.length - 1].t;
+    if (c.peakKt == null) { const k = c.fixes.map((f) => f.kt).filter((v) => v != null); c.peakKt = k.length ? Math.max(...k) : null; }
+    c.peakAt = c.peakKt != null ? (c.fixes.find((f) => f.kt === c.peakKt) || {}).t : null;
+    c.peakKmh = c.peakKt != null ? c.peakKt * KMH : c.g && c.g.maxKmh ? +c.g.maxKmh : null;
+  }
+  return [...out.values()].sort((a, b) => b.t1 - a.t1);
+}
+
+export function cycAt(c, t) {
+  const F = c.fixes;
+  const current = c.g && c.g.current && c.live;
+  if (!current && (t < c.t0 - 3600 || t > c.t1 + 6 * 3600)) return null;
+  if (t >= c.t1) { const f = F[F.length - 1]; return { ...f, at: f.t }; }
+  if (t <= c.t0) return { ...F[0], at: F[0].t };
+  let i = 0;
+  while (i < F.length - 2 && F[i + 1].t < t) i++;
+  const a = F[i], b = F[i + 1], w = (t - a.t) / Math.max(1, b.t - a.t);
+  const lerp = (x, y) => (x == null || y == null ? (w < 0.5 ? x : y) : x + (y - x) * w);
+  return { t, lat: lerp(a.lat, b.lat), lon: a.lon + ((((b.lon - a.lon) % 360) + 540) % 360 - 180) * w, kt: lerp(a.kt, b.kt), hpa: lerp(a.hpa, b.hpa), at: w < 0.5 ? a.t : b.t };
+}
+
+export function cycForecast(c, t) {
+  const g = c.g;
+  if (!g || !g.fc.length) return null;
+  if (!(g.current && c.live) && (t < g.adv - 3600 || t > g.adv + 12 * 3600)) return null;
+  return { pts: g.fc, cone: g.cone, adv: g.adv, by: g.source };
+}
+
+export function cycMotion(c, t) {
+  const F = c.fixes.filter((f) => f.t <= t + 1);
+  if (F.length < 2) return null;
+  const a = F[F.length - 2], b = F[F.length - 1], D = Math.PI / 180;
+  const y = Math.sin((b.lon - a.lon) * D) * Math.cos(b.lat * D), x = Math.cos(a.lat * D) * Math.sin(b.lat * D) - Math.sin(a.lat * D) * Math.cos(b.lat * D) * Math.cos((b.lon - a.lon) * D);
+  const brg = (Math.atan2(y, x) / D + 360) % 360;
+  const km = 6371 * Math.acos(Math.min(1, Math.sin(a.lat * D) * Math.sin(b.lat * D) + Math.cos(a.lat * D) * Math.cos(b.lat * D) * Math.cos((b.lon - a.lon) * D)));
+  const dir = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(brg / 45) % 8];
+  return { dir, kmh: km / Math.max(1, (b.t - a.t) / 3600) };
+}
+
+export const KT_KMH = KMH;
+
+const GDACS_LIST = 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC';
+export async function fetchGdacsLive(signal) {
+  const r = await fetch(GDACS_LIST, { signal });
+  if (!r.ok) throw new Error(`GDACS ${r.status}`);
+  const list = await r.json(), out = [];
+  for (const f of (list.features || []).filter((x) => x.properties && x.properties.eventtype === 'TC' && String(x.properties.iscurrent) === 'true').slice(0, 6)) {
+    const P = f.properties, url = P.url && P.url.geometry;
+    if (!url) continue;
+    const gr = await fetch(url, { signal });
+    if (!gr.ok) continue;
+    const geo = await gr.json(), segs = [];
+    let cone = null;
+    for (const x of geo.features || []) {
+      const c = String((x.properties || {}).Class || '');
+      if (c.startsWith('Line_Line') && x.geometry && x.geometry.type === 'LineString') segs.push({ t: P.todate, cls: x.properties.polygonlabel, forecast: !!x.properties.forecast, xy: x.geometry.coordinates });
+      if (c === 'Poly_Cones' && x.geometry && x.geometry.type === 'Polygon') cone = x.geometry.coordinates[0];
+    }
+    out.push({ gdacsId: P.eventid, episode: P.episodeid, name: P.eventname, current: true, live: true, from: P.fromdate, to: P.todate, source: P.source, maxWindKmh: P.severitydata && P.severitydata.severity, lonlat: f.geometry && f.geometry.coordinates, cone, trackSegments: segs });
+  }
+  return out;
+}
