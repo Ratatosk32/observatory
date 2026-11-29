@@ -11,7 +11,7 @@ const r1 = (v) => Math.round(v * 10) / 10;
 
 export const U = { max: uCm(1090) + 0.05, fork: uLt(0.03), cmbLt: uLt(1090), cmbCm: uCm(1090), hidden: uKm(70) };
 export const FLOORS = [
-  { name: 'Lightning', sub: '10–15 km', a: uKm(10), b: uKm(15) },
+  { name: 'Lightning', sub: '10–18 km', a: uKm(10), b: uKm(18) },
   { name: 'Aurora', sub: '100–300 km', a: uKm(100), b: uKm(300) },
   { name: 'Solar wind at L1', sub: '1.5 million km', a: uKm(1.5e6), b: uKm(1.5e6), tick: true },
   { name: 'Asteroids', sub: '0.02–6 AU from Earth', a: uKm(0.02 * KM_PER_AU), b: uKm(6 * KM_PER_AU) },

@@ -12,6 +12,7 @@ import * as CL from './clouds.js';
 import { cardHead } from './cardhead.js';
 import { icon } from './icons.js';
 import { floorDrawn } from './curtain.js';
+import * as AT from './atmos.js';
 
 const [E, LT, AU] = await Promise.all([K.loadJson('data/earth.json'), K.loadJson('data/earth-lightning.json'), K.loadJson('data/earth-aurora.json').catch(() => null)]);
 const { $, esc, fmtN, MON, clamp, text, annotate } = K;
@@ -26,6 +27,8 @@ const SAT_LABEL = { G19: 'GLM-East', G18: 'GLM-West', MTI1: 'MTG LI' };
 const SAT_NAME = { G19: 'GOES-East GLM', G18: 'GOES-West GLM', MTI1: 'MTG Lightning Imager' };
 const LI_ON = COV.some((c) => c.id === 'MTI1' && c.state !== 'off');
 const LI_STATE = (M.li && M.li.state) || 'off';
+const TOPS = AT.cloudTops(CELLS);
+const TOP_WORDS = 'from the satellite’s infrared and a model temperature profile';
 
 const nowS = () => Date.now() / 1000;
 const pad = (x) => String(x).padStart(2, '0');
@@ -881,7 +884,10 @@ export function ladder() {
   const l1 = stripFocus || st.live;
   let sel = null;
   if (stripFocus) sel = { km: 1.5e6, comovingKm: null, z: null, label: 'Solar wind at L1', how: st.live ? 'live' : 'measured', words: st.live ? 'live from NOAA SWPC' : 'measured at L1, nightly copy', note: 'from Earth' };
-  else if (st.sel && st.sel.type === 'storm' && CELLS[st.sel.i]) sel = { km: 12, comovingKm: null, z: null, label: CELLS[st.sel.i].name, how: 'typical', words: 'typical storm top; GLM gives no heights', note: 'above the ground' };
+  else if (st.sel && st.sel.type === 'storm' && CELLS[st.sel.i]) {
+    const top = TOPS[st.sel.i], label = CELLS[st.sel.i].name;
+    sel = top ? { km: top.km, comovingKm: null, z: null, label, how: 'indirect', words: `storm top ${TOP_WORDS}`, note: 'storm top' } : { km: 12, comovingKm: null, z: null, label, how: 'typical', words: 'typical storm top; no cloud-height data for this storm', note: 'above the ground' };
+  } else if (st.sel && st.sel.type === 'place' && st.sel.top) sel = { km: st.sel.top.km, comovingKm: null, z: null, label: 'Cloud top here', how: 'indirect', words: `cloud top ${TOP_WORDS}`, note: 'cloud top' };
   else if (st.sel && st.sel.type === 'aurora') sel = { km: 110, comovingKm: null, z: null, label: st.sel.hemi > 0 ? 'Northern lights' : 'Southern lights', how: 'model', words: 'the green aurora shell, from the OVATION model', note: 'above the ground' };
   return { band: [5, 1.6e6], view: auroraOnly ? [100, 300] : [8, 300], also: l1 ? [1.4e6, 1.6e6] : null, rest: 110, sel };
 }
@@ -1288,20 +1294,22 @@ function cardStorm(i) {
     ['Mean flash area', `${fmtN(c.areaMean)} km²`],
     ['Centre', llStr(c.lat, c.lon)],
   ];
+  const top = TOPS[i];
+  if (top) facts.splice(4, 0, ['Storm top', `about ${top.km.toFixed(1)} km <small>${hhmm(th(top.h))} UTC</small>`]);
   const img = IMAGERY[c.sat];
   const head = cardHead({
     name: c.name, sw: tokens.ember, kind: 'Storm', cls: 'Thunderstorm complex', note: `seen by ${esc(SAT_NAME[c.sat] || c.sat)}`,
     chips: SC.chipsHtml(chips).replace(/<div class="why">(.*)<\/div>/, (m, x) => `<div class="why">${x}${chips.slice(3).map((y) => `<span>${esc(y)}</span>`).join('')}</div>`),
     how: 'measured', prov: `flashes counted by ${esc(SAT_NAME[c.sat] || c.sat)}, ${c.sat === 'MTI1' ? 'via EUMETSAT' : 'via NOAA NODD'} · nightly copy to ${hhmm(T1)} UTC ${prov('nightly')}`,
-    ladder: '<b>≈ 12 km</b> above the ground · a typical storm top; GLM gives no heights',
+    ladder: top ? `<b>about ${top.km.toFixed(1)} km</b> above the ground · the storm’s top at ${hhmm(th(top.h))} UTC, indirect: ${esc(AT.TOP_SOURCE[top.sat] || top.sat)} infrared and a model temperature profile` : '<b>≈ 12 km</b> above the ground · a typical storm top; no cloud-height data for this storm',
     links: img ? [{ label: img[0], href: img[1] }] : [],
   });
   return `${head}
     <h4>Flashes per 10 minutes</h4>
     <canvas class="erate ehero" id="eRate" aria-label="Flash rate of this storm over its life, with the map's time"></canvas>
-    <p class="cap hero-cap">Gold line: the time on the map; dim bars are still to come. On the globe, the thin line is the storm's path, hour by hour.</p>
+    <p class="cap hero-cap">Gold line: the time on the map; dim bars are still to come.${top ? ' Thin line: the storm’s top each hour, right-hand scale in km.' : ''} On the globe, the thin line is the storm's path, hour by hour.</p>
     <dl>${facts.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')}</dl>
-    <p class="note">${c.sat === 'MTI1' ? 'MTG’s Lightning Imager counts flashes, cloud-to-ground and in-cloud alike, from 35,786 km up. Contains modified EUMETSAT Meteosat data 2026.' : 'GLM counts flashes, cloud-to-ground and in-cloud alike, from 35,786 km up. By day it misses more (it sees about 70–90% of flashes).'}</p>
+    <p class="note">${c.sat === 'MTI1' ? 'MTG’s Lightning Imager counts flashes, cloud-to-ground and in-cloud alike, from 35,786 km up. Contains modified EUMETSAT Meteosat data 2026.' : 'GLM counts flashes, cloud-to-ground and in-cloud alike, from 35,786 km up. By day it misses more (it sees about 70–90% of flashes).'}${top ? ' Storm tops: the 95th percentile of cloud-top heights within 50 km of the storm, one scan an hour. The infrared sees about 1 km below a thick anvil’s true top, thin cirrus comes out too low, and heights stop at 20 km.' : ''}</p>
     <p><button class="link" type="button" data-back>Back to right now</button></p>`;
 }
 function nearestPick(lat, lon) {
@@ -1328,6 +1336,31 @@ function placeSeries(lat, lon) {
   placeCache.key = key; placeCache.v = { cov, flashes, aur, alt };
   return placeCache.v;
 }
+function placeTop(lat, lon, t) {
+  const h = hourOf(t);
+  let best = null;
+  CELLS.forEach((c, i) => {
+    const r = AT.topAt(TOPS[i], h), tr = TRACKS[i].get(h);
+    if (!r || !tr) return;
+    const d = gcKm(lat, lon, tr[1], tr[2]);
+    if (d < 100 && (!best || d < best.d)) best = { d, km: r[1], h: r[0], sat: TOPS[i].sat, storm: c.name };
+  });
+  if (best) return best;
+  const S = placeSnap.data, v = S && Math.abs(S.hour - h) <= 0.5 ? AT.snapshotAt(S, lat, lon) : null;
+  if (v) return { ...v, h: S.hour, sat: null };
+  return null;
+}
+const placeSnap = { data: null, asked: false };
+function placeTopText(lat, lon, t) {
+  const v = placeTop(lat, lon, t), sel = st.sel && st.sel.type === 'place' ? st.sel : null;
+  if (sel) sel.top = v && v.km ? v : null;
+  if (!placeSnap.asked) { placeSnap.asked = true; AT.snapshot().then((S) => { placeSnap.data = S; if (S && st.sel && st.sel.type === 'place') renderCard(); }); }
+  if (!v) return '';
+  const when = `${hhmm(T0 + v.h * 3600)} UTC`;
+  if (v.km) return `a cloud top at <b>about ${v.km.toFixed(1)} km</b> (${when}; indirect: ${esc(AT.TOP_SOURCE[v.sat] || 'GOES ABI')} infrared and a model profile), `;
+  if (v.clear) return `no cloud at ${when}, `;
+  return '';
+}
 function cardPlace(lat, lon) {
   const t = st.live ? nowS() : st.t, alt = sunAlt(lat, lon, t), now = auroraAt(lat, lon, t), nf = st.live ? null : nearbyFlashes(lat, lon, t);
   const near = nearestPick(lat, lon), cov = isCovered(lat, lon), high = Math.abs(lat) >= 40;
@@ -1342,7 +1375,7 @@ function cardPlace(lat, lon) {
   const head = cardHead({
     name: near ? `Near ${near.label}` : 'A place on the map', kind: 'Place', sw: 'var(--gold)', cls: llStr(lat, lon), note: fmtUtc(t),
     how: cov ? 'measured' : 'model', prov: kinds.join(' · '),
-    ladder: 'Above this point: storm tops at <b>≈ 12 km</b>, the green aurora at <b>≈ 110 km</b>',
+    ladder: `Above this point: ${placeTopText(lat, lon, t)}the green aurora at <b>≈ 110 km</b>`,
     links: high ? [{ label: 'SWPC aurora forecast', href: SWPC_AURORA }] : [],
   });
   return `${head}
@@ -1454,6 +1487,19 @@ function drawRate(s, c) {
   const ip = r.indexOf(pk), px = f.L + (ip + 0.5) * bw, py = f.y(pk / top);
   const left = px < f.L + f.W * 0.55;
   text(g, `peak ${fmtN(pk)} at ${hhmm(t0 + ip * 600)}`, px + (left ? 6 : -6), Math.max(f.T + 9, py + 9), { size: 10.5, weight: 600, color: C().ink2, align: left ? 'left' : 'right', halo: true });
+  const ct = TOPS[CELLS.indexOf(c)];
+  if (ct && ct.hours.length) {
+    const lo = 8, hi = 20, yk = (km) => f.y(clamp((km - lo) / (hi - lo), 0, 1)), cc = C();
+    const pts = ct.hours.map(([h, km]) => [f.x(T0 + (h + 0.5) * 3600), yk(km), km]).filter(([x]) => x >= f.L - 1 && x <= f.L + f.W + 1);
+    g.strokeStyle = cc.ink; g.fillStyle = cc.ink; g.lineWidth = 1.4; g.globalAlpha = 0.85; g.beginPath();
+    pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.stroke();
+    for (const [x, y] of pts) { g.beginPath(); g.arc(x, y, 1.8, 0, 6.2832); g.fill(); }
+    g.globalAlpha = 1;
+    text(g, `${hi} km`, f.L + f.W, f.T + 9, { size: 10.5, color: cc.ink3, align: 'right', halo: true });
+    const best = pts.reduce((a, b) => (b[2] > a[2] ? b : a), pts[0]);
+    if (best) text(g, `top ${best[2].toFixed(1)} km`, best[0] + (best[0] < f.L + f.W * 0.6 ? 6 : -6), best[1] - 6, { size: 10.5, weight: 600, color: cc.ink, align: best[0] < f.L + f.W * 0.6 ? 'left' : 'right', halo: true });
+  }
   heroCursor(g, f, tc);
 }
 function drawHp(s, hemi) {
