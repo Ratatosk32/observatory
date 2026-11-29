@@ -1,6 +1,11 @@
 export const TWILIGHT = [6, 12, 18];
 const TWI_SIN = TWILIGHT.map((d) => Math.sin(d * Math.PI / 180).toFixed(6));
 const TWI_A = [0.22, 0.15, 0.1];
+const DAY_STEPS = [0.42, 0.3, 0.18, 0.1];
+const STEP_SIN = ['0.0', ...TWI_SIN.map((v) => '-' + v)];
+export const daylight = (cz) => DAY_STEPS.reduce((s, a, i) => s + (cz >= +STEP_SIN[i] ? a : 0), 0);
+export const lightsOn = (cz) => Math.min(1, Math.max(0, -cz / +TWI_SIN[0]));
+const DAY_GLSL = DAY_STEPS.map((a, i) => `${a.toFixed(2)} * smoothstep(${STEP_SIN[i]} - w, ${STEP_SIN[i]} + w, cz)`).join(' + ');
 const VERT = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }';
 const FRAG = (deriv) => `${deriv ? '#extension GL_OES_standard_derivatives : enable\n' : ''}precision highp float;
 uniform sampler2D uLights; uniform sampler2D uLand; uniform sampler2D uOvA; uniform sampler2D uOvB; uniform sampler2D uCloud; uniform float uCloudA; uniform vec3 uCloudC;
@@ -11,6 +16,7 @@ uniform vec3 uNightSea; uniform vec3 uNightLand; uniform vec3 uDaySea; uniform v
 uniform vec3 uAur; uniform vec3 uAurHi; uniform vec3 uTint; uniform float uDark; uniform float uTwi;
 const float PI = 3.14159265;
 const float D2R = 0.0174532925;
+float dayOf(float cz, float fw) { float w = max(fw, 0.0015); return ${DAY_GLSL}; }
 vec3 vecOf(float lat, float lon) { return vec3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat)); }
 float ovAt(float lat, float lon) {
   float la = lat / D2R;
@@ -29,10 +35,10 @@ vec4 surface(float lat, float lon, float z, bool cap) {
   float lights = smoothstep(0.05, 0.5, texture2D(uLights, uv).r);
   vec3 sun = vecOf(uSun.x, uSun.y), p = vecOf(lat, lon);
   float cz = dot(p, sun);
-  float day = smoothstep(-0.30, 0.05, cz);
+  float day = dayOf(cz, ${deriv ? 'fwidth(cz)' : '1.0 / (cap ? uCapN.z : uGlobe.z)'});
   vec3 col = mix(mix(uNightSea, uNightLand, land), mix(uDaySea, uDayLand, land), day);
   col = mix(col, uTint, uDayTint * smoothstep(-0.05, 0.1, cz));
-  float night = 1.0 - smoothstep(-0.2, 0.02, cz);
+  float night = 1.0 - smoothstep(-${TWI_SIN[0]}, 0.0, cz);
   float L = lights * night;
   if (uCloudA > 0.0) {
     vec4 cl = texture2D(uCloud, uv);
@@ -63,7 +69,8 @@ vec4 surface(float lat, float lon, float z, bool cap) {
     float cov = max(max(covered(lat, lon, uCov0), covered(lat, lon, uCov1)), covered(lat, lon, uCov2));
     float sp = 7.0 * uDpr;
     float stripe = 1.0 - smoothstep(0.45 * uDpr, 1.1 * uDpr, abs(mod(gl_FragCoord.x + gl_FragCoord.y, sp) - 0.5 * sp));
-    col = mix(col, uInk, (1.0 - cov) * stripe * 0.18 * uHatchA);
+    vec3 hatch = uDark > 0.5 ? mix(uInk, uNightSea * 0.25, day) : uInk;
+    col = mix(col, hatch, (1.0 - cov) * stripe * (uDark > 0.5 ? mix(0.1, 0.45, day) : 0.18) * uHatchA);
     col *= 0.75 + 0.25 * smoothstep(0.0, 0.25, z);
   }
   return vec4(col, cz);
@@ -73,7 +80,7 @@ float aurAt(vec3 q, float s, float zs, bool limb) {
   float lon = atan(q.y, q.x);
   float v = ovAt(lat, lon);
   float cz = dot(vecOf(lat, lon), vecOf(uSun.x, uSun.y));
-  float dayS = smoothstep(-0.30, 0.05, cz);
+  float dayS = dayOf(cz, 0.002);
   float a = smoothstep(4.0, 45.0, v) * (1.0 - 0.85 * dayS);
   if (limb) a *= clamp(0.35 * s / max(zs, 1e-3), 1.0, 2.6);
   return a * uAurGain;
@@ -124,7 +131,7 @@ void main() {
     float th = atan(-sgn * q.x, -q.y);
     float lon = uSun.y + th;
     vec4 s = surface(lat, lon, 1.0, true);
-    vec3 col = s.rgb;
+    vec3 col = s.rgb * (1.0 - (uDark > 0.5 ? 0.2 : 0.07) * smoothstep(0.55, 1.0, sqrt(rr)));
     float a = aurAt(vecOf(lat, lon), 1.0, 1.0, false);
     a = clamp(a, 0.0, 1.0);
     col = uDark > 0.5 ? col * (1.0 - 0.2 * a) + uAur * a : mix(col, uAur, clamp(a * 0.8, 0.0, 1.0));

@@ -46,8 +46,8 @@ function probe(cases) {
       U = U.map((x) => x / ul);
       const a = 102 * D2R, Cv = S.map((s, k) => Math.cos(a) * s + Math.sin(a) * U[k]);
       const view = [Math.asin(Cv[2]), Math.atan2(Cv[1], Cv[0])];
-      const render = (tw) => {
-        EG.drawGl(G, { globe: [N / 2, N / 2, R], view, capN: [0, 0, 0], capS: [0, 0, 0], capA: 0, sun: [sLat, sLon], ovMix: 0, ovShift: [0, 0], aurGain: 0, hatchA: 0, dayTint: 0, dpr: 1, cov: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], colors, dark: true, twilight: tw, cloudA: 0 });
+      const render = (tw, cols = colors) => {
+        EG.drawGl(G, { globe: [N / 2, N / 2, R], view, capN: [0, 0, 0], capS: [0, 0, 0], capA: 0, sun: [sLat, sLon], ovMix: 0, ovShift: [0, 0], aurGain: 0, hatchA: 0, dayTint: 0, dpr: 1, cov: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], colors: cols, dark: true, twilight: tw, cloudA: 0 });
         const px = new Uint8Array(N * N * 4);
         G.g.readPixels(0, 0, N, N, G.g.RGBA, G.g.UNSIGNED_BYTE, px);
         return px;
@@ -72,7 +72,32 @@ function probe(cases) {
         }
       }
       for (const [L, dv, alt] of hits) if (dv >= 0.6 * L.peak) { L.pw += dv; L.psum += dv * alt; }
-      out.push({ label, stray, lines: lines.map((l) => ({ target: l.target, mean: l.w ? l.sum / l.w : null, peak: l.pw ? l.psum / l.pw : null, strength: l.peak })) });
+      const white = [1, 1, 1], lit = render(0, { ...colors, DaySea: white, DayLand: white, Grid: white, Gold: zero });
+      const BIN = 0.25, LO = -24, bins = Array.from({ length: (6 - LO) / BIN }, () => []);
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          const x = (c + 0.5 - N / 2) / R, y = (r + 0.5 - N / 2) / R, r2 = x * x + y * y;
+          if (r2 >= 0.9) continue;
+          const w = toWorld([x, y, Math.sqrt(1 - r2)], view[0], view[1]);
+          const alt = SKY.altitude(ra, dec, Math.asin(w[2]) / D2R, Math.atan2(w[1], w[0]) / D2R, mjd);
+          const b = Math.floor((alt - LO) / BIN);
+          if (b >= 0 && b < bins.length) bins[b].push(lit[(r * N + c) * 4]);
+        }
+      }
+      const med = bins.map((v) => { if (!v.length) return null; v.sort((a, b) => a - b); return v[v.length >> 1]; });
+      const steps = [0, ...EG.TWILIGHT.map((d) => -d)].map((edge) => ({ edge, rise: 0 }));
+      let strayStep = 0;
+      const SPAN = 4;
+      for (let b = 1; b < med.length; b++) {
+        if (med[b] == null || med[b - 1] == null) continue;
+        const at = LO + b * BIN;
+        const S = steps.find((x) => Math.abs(at - x.edge) <= 0.5);
+        if (S) S.rise += med[b] - med[b - 1];
+        if (b < SPAN || b + SPAN > med.length || med[b - SPAN] == null || med[b + SPAN - 1] == null) continue;
+        const near = steps.some((x) => Math.abs(at - x.edge) <= 0.5 + SPAN * BIN);
+        if (!near && Math.abs(med[b + SPAN - 1] - med[b - SPAN]) > 6) strayStep++;
+      }
+      out.push({ label, stray, strayStep, steps, lines: lines.map((l) => ({ target: l.target, mean: l.w ? l.sum / l.w : null, peak: l.pw ? l.psum / l.pw : null, strength: l.peak })) });
     }
     return { out };
   })();
@@ -94,9 +119,15 @@ async function run() {
         process.stdout.write(`  Sun at ${l.target}°: line centre ${l.mean == null ? 'missing' : l.mean.toFixed(3) + '°'}, peak ${l.peak == null ? 'missing' : l.peak.toFixed(3) + '°'}, strength ${l.strength} ${ok ? 'ok' : 'FAIL'}\n`);
       }
       if (c.stray) { bad++; process.stdout.write(`  ${c.stray} pixels lit away from the three lines FAIL\n`); }
+      for (const s of c.steps) {
+        const ok = s.rise > 8;
+        if (!ok) bad++;
+        process.stdout.write(`  day shading steps up by ${s.rise} at Sun ${s.edge}° ${ok ? 'ok' : 'FAIL'}\n`);
+      }
+      if (c.strayStep) { bad++; process.stdout.write(`  ${c.strayStep} shading steps away from the twilight edges FAIL\n`); }
     }
     if (bad) throw new Error(`${bad} twilight checks failed (tolerance ${TOL}°)`);
-    process.stdout.write(`twilight lines within ${TOL}° of skycalc.js\n`);
+    process.stdout.write(`twilight lines within ${TOL}° of skycalc.js; day shading steps only within 0.5° of the Sun at 0°, −6°, −12° and −18°\n`);
   } finally {
     await browser.close();
   }
