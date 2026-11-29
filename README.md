@@ -229,6 +229,16 @@ node scripts/check_site.mjs
 
 Refetching changes the numbers. Data versions are pinned with a `?v=` query in `site/js`.
 
+## Atmosphere data
+
+The Earth floor's atmosphere layers read five files in `site/data/`. Each has `v` (format version) and `how` (`measured`, `indirect` or `model`, the mark to draw). Fields may be added later; none will be renamed.
+
+- `atmos-clouds.json`: measured cloud-top heights (mark: indirect; an infrared retrieval placed on a model temperature profile) for the storm cells of `earth.json`, same window. `cells[i]` matches `earth.json` `cells[i]` (same order and `name`): `topKm` (the highest hourly 95th percentile of GOES ABI cloud-top heights within 50 km of the cell centre), `maxKm` (the highest single pixel that hour), `topH` (that hour, counted from `meta.t0` like the cell track) and `hours` (`[h, km]` per hour with good pixels). `topKm` is `null` where the satellite saw no good pixels. `summary` has the median and maximum over cells. `snapshot` names a 0.5° height map PNG in `atmos-tops/`: north-up equirectangular from 90° N and 180° W, grey value = height in 100 m, 0 = clear, 255 = not seen.
+- `atmos-ozone.json`: the south polar total-ozone field for one UTC `day`. `grid` describes a 1° × 1° grid from 89.5° S to 45.5° S (45 rows from the pole, 360 columns from 179.5° W); `du` is base64 of one byte per cell, DU = 100 + 2·v, 255 = no data. `stats`: `hole_area_mkm2` (area under `hole_threshold_du` = 220 DU, south of 40° S), `min_du`, `min_at` `[lat, lon]`, `mean_du_south_of_60`, `covered_fraction`. `src` names the instrument and the credit line.
+- `atmos-cyclones.json`: tropical cyclones as objects. `active` counts per feed and `line` (a sentence when nothing is active, else `null`). `recent[]`: storms of the last 14 days from IBTrACS ACTIVE with `name`, `basin`, `agency`, `peakKt`, `last` and `track` rows `[time, lat, lon, wind kt, pressure hPa, nature]` (6-hourly). `gdacs[]`: GDACS events with `current`, `maxWindKmh`, `source` (the agency), `cone` (`[lon, lat]` ring of the forecast cone) and `trackSegments`. `example[]`: an NHC best track with its official `forecast` (`cone` as `[lon, lat]`, forecast `points`). `how` holds the provenance sentences.
+- `atmos-wind.json`: measured ASCAT 10 m winds around cyclones on a 0.5° grid, `cells` rows `[lat, lon, u, v, max speed, newest time]` in m/s and seconds since 1990-01-01. `state` and `reason` say why it is empty.
+- `atmos-flow.json`: the NOAA GFS model wind (`how: model`) at `levels["10_m_above_ground"]` and `levels["250_mb"]`: `nlat` × `nlon` cells from `lat0` = 90° N and `lon0` = 0° E eastward in steps of `dlat`; `uv` is base64 of int8 (u, v) pairs, m/s = value × `step`. `cycle` is the model run (YYYYMMDDHH), `fh` the forecast hour.
+
 ## Architecture
 
 - **`site/index.html`** holds one shared shell: header, search, the ladder, theme and the panel components. `style.css` uses design tokens for night and day paper.
