@@ -105,19 +105,37 @@ const keyOf = (n) => String(n || '').toLowerCase().replace(/-\d+$/, '').replace(
 const nameOf = (n) => {
   const b = String(n || '').replace(/-\d+$/, '');
   const num = /^(\d+)-/.exec(b);
-  if (num) return `Tropical depression ${num[1]}`;
+  if (num) return `Tropical cyclone ${num[1]}`;
   return b.charAt(0) + b.slice(1).toLowerCase();
 };
 const basinAt = (lat, lon) => (lat < 0 ? (lon > 135 || lon < -120 ? 'SP' : lon > 20 ? 'SI' : 'SA') : lon > 100 || lon < -180 ? 'WP' : lon > 30 ? 'NI' : lon < -140 ? 'CP' : lon < -85 ? 'EP' : 'NA');
 const avgOf = (source, basin) => (/rsmc|bom|jma|imd|fms|meteo|reunion/i.test(source || '') ? { min: 10, by: source || 'RSMC' } : { min: 1, by: source || (['NA', 'EP', 'CP'].includes(basin) ? 'NHC' : 'JTWC') });
 export const CLASS_WORD = { TD: 'tropical depression', TS: 'tropical storm', HU: 'hurricane strength', TY: 'typhoon strength' };
+export const TEN_TO_ONE = 0.93;
+const TO_1MIN = { 1: 1, 2: 1, 3: 1, 10: 1 / TEN_TO_ONE };
+const AGENCY = { tcvitals: 'JTWC', atcf: 'JTWC', jtwc: 'JTWC', nhc: 'NHC', hurdat_atl: 'NHC', hurdat_epa: 'NHC', cphc: 'CPHC', reunion: 'RSMC La Réunion', bom: 'BoM', tokyo: 'JMA', newdelhi: 'IMD', nadi: 'RSMC Nadi', wellington: 'MetService', hko: 'HKO', cma: 'CMA', rsmc: 'RSMC' };
+export const agencyName = (a, basin) => {
+  const key = String(a || '').toLowerCase(), base = key.startsWith('jtwc') ? 'jtwc' : key.startsWith('hurdat') ? 'nhc' : key;
+  const n = AGENCY[base] || (a ? String(a) : 'agency');
+  return n === 'JTWC' && ['NA', 'EP', 'CP'].includes(basin) ? 'NHC' : n;
+};
 
-export function classOf(kt, avg) {
-  if (kt == null) return null;
-  if (avg && avg.min === 10) return kt < 34 ? 'tropical depression' : kt < 64 ? 'tropical storm' : 'hurricane force (10-min)';
-  if (kt < 34) return 'tropical depression';
-  if (kt < 64) return 'tropical storm';
-  return `category ${kt < 83 ? 1 : kt < 96 ? 2 : kt < 113 ? 3 : kt < 137 ? 4 : 5}`;
+export function catOf(kt1) {
+  if (kt1 == null || !Number.isFinite(kt1)) return null;
+  return kt1 < 34 ? 'TD' : kt1 < 64 ? 'TS' : kt1 < 83 ? '1' : kt1 < 96 ? '2' : kt1 < 113 ? '3' : kt1 < 137 ? '4' : '5';
+}
+export const CAT_WORD = { TD: 'tropical depression', TS: 'tropical storm', 1: 'category 1', 2: 'category 2', 3: 'category 3', 4: 'category 4', 5: 'category 5' };
+export const CAT_SHORT = { TD: 'TD', TS: 'TS', 1: 'cat 1', 2: 'cat 2', 3: 'cat 3', 4: 'cat 4', 5: 'cat 5' };
+export const catRank = (c) => (c == null ? -1 : c === 'TD' ? 0 : c === 'TS' ? 1 : 1 + Number(c));
+
+export function classOf(kt1) {
+  const c = catOf(kt1);
+  return c ? CAT_WORD[c] : null;
+}
+
+export function toOneMin(kt, min) {
+  if (kt == null || !Number.isFinite(kt)) return null;
+  return Math.round(kt * (TO_1MIN[min] || TO_1MIN[10]));
 }
 
 function fromGdacs(g) {
@@ -131,15 +149,22 @@ function fromGdacs(g) {
   const adv = tOf(g.to || g.from), cur = g.lonlat ? [g.lonlat[1], g.lonlat[0]] : null;
   const fc = chain(fut);
   if (cur) fc.sort((a, b) => Math.hypot(a[0] - cur[0], a[1] - cur[1]) - Math.hypot(b[0] - cur[0], b[1] - cur[1]));
-  return { adv, cur, past: chain(past), fc, cls: (fut[0] || past[past.length - 1] || {}).cls || null, cone: Array.isArray(g.cone) && g.cone.length > 3 ? g.cone.map(([lo, la]) => [la, lo]) : null, source: g.source, maxKmh: g.maxWindKmh, current: g.current === true || g.current === 'true', id: g.gdacsId, episode: g.episode };
+  const ws = g.windSource || null, oneMin = /^(JTWC|NHC|CPHC)$/i.test(g.source || '');
+  const peak1 = Number.isFinite(g.peak1minKt) ? g.peak1minKt : g.maxWindKmh ? toOneMin(g.maxWindKmh / KMH, oneMin ? 1 : 10) : null;
+  return { adv, cur, past: chain(past), fc, cls: (fut[0] || past[past.length - 1] || {}).cls || null, cone: Array.isArray(g.cone) && g.cone.length > 3 ? g.cone.map(([lo, la]) => [la, lo]) : null, source: g.source, maxKmh: g.maxWindKmh, peak1, peakSrc: ws ? { by: agencyName(ws.agency), min: ws.avgMin, kt: ws.kt, how: ws.how } : g.maxWindKmh ? { by: g.source || 'GDACS', min: oneMin ? 1 : 10, kt: Math.round(g.maxWindKmh / KMH), how: oneMin ? 'reported' : 'converted' } : null, current: g.current === true || g.current === 'true', id: g.gdacsId, episode: g.episode };
 }
 
 export function buildCyclones(liveGd) {
   const D = ATM.cyclones || {}, out = new Map();
   for (const r of D.recent || []) {
-    const fixes = (r.track || []).map(([t, lat, lon, kt, hpa, nat]) => ({ t: tOf(t), lat, lon, kt: Number.isFinite(kt) ? kt : null, hpa: Number.isFinite(hpa) ? hpa : null, nat })).filter((f) => Number.isFinite(f.t));
+    const basin = r.basin;
+    const fixes = (r.track || []).map(([t, lat, lon, kt, hpa, nat, w1, cat, ag, mins, akt, how]) => {
+      const k = Number.isFinite(kt) ? kt : null, m = Number.isFinite(mins) ? mins : 1;
+      const one = Number.isFinite(w1) ? w1 : toOneMin(k, m);
+      return { t: tOf(t), lat, lon, kt: one, hpa: Number.isFinite(hpa) ? hpa : null, nat, cat: cat || catOf(one), src: k == null ? null : { by: agencyName(ag, basin), min: m, kt: Number.isFinite(akt) ? akt : k, how: how || (m === 1 ? 'reported' : 'converted') } };
+    }).filter((f) => Number.isFinite(f.t));
     if (!fixes.length) continue;
-    out.set(keyOf(r.name), { key: keyOf(r.name), name: nameOf(r.name), basin: r.basin || basinAt(fixes[0].lat, fixes[0].lon), fixes, peakKt: r.peakKt, src: 'ibtracs', g: null });
+    out.set(keyOf(r.name), { key: keyOf(r.name), name: nameOf(r.name), basin: basin || basinAt(fixes[0].lat, fixes[0].lon), fixes, peakKt: Number.isFinite(r.wind1minPeakKt) ? r.wind1minPeakKt : null, src: 'ibtracs', g: null, official: r.official || null });
   }
   const gd = [...(D.gdacs || []), ...(liveGd || [])];
   for (const raw of gd) {
@@ -161,9 +186,12 @@ export function buildCyclones(liveGd) {
     if (c.live && c.g && c.g.cur && c.g.adv > lastT + 3600) c.fixes.push({ t: c.g.adv, lat: c.g.cur[0], lon: c.g.cur[1], kt: null, hpa: null });
     c.avg = avgOf(c.g && c.g.source, c.basin);
     c.t0 = c.fixes[0].t; c.t1 = c.fixes[c.fixes.length - 1].t;
-    if (c.peakKt == null) { const k = c.fixes.map((f) => f.kt).filter((v) => v != null); c.peakKt = k.length ? Math.max(...k) : null; }
-    c.peakAt = c.peakKt != null ? (c.fixes.find((f) => f.kt === c.peakKt) || {}).t : null;
-    c.peakKmh = c.peakKt != null ? c.peakKt * KMH : c.g && c.g.maxKmh ? +c.g.maxKmh : null;
+    if (c.peakKt == null) { const k = c.fixes.map((f) => f.kt).filter((v) => v != null); c.peakKt = k.length ? Math.max(...k) : c.g && c.g.peak1 != null ? c.g.peak1 : null; }
+    const pf = c.peakKt != null ? c.fixes.find((f) => f.kt === c.peakKt) : null;
+    c.peakAt = pf ? pf.t : null;
+    c.peakSrc = pf ? pf.src : c.g ? c.g.peakSrc : null;
+    c.peakKmh = c.peakKt != null ? c.peakKt * KMH : null;
+    c.peakCat = catOf(c.peakKt);
   }
   return [...out.values()].sort((a, b) => b.t1 - a.t1);
 }
@@ -178,7 +206,8 @@ export function cycAt(c, t) {
   while (i < F.length - 2 && F[i + 1].t < t) i++;
   const a = F[i], b = F[i + 1], w = (t - a.t) / Math.max(1, b.t - a.t);
   const lerp = (x, y) => (x == null || y == null ? (w < 0.5 ? x : y) : x + (y - x) * w);
-  return { t, lat: lerp(a.lat, b.lat), lon: a.lon + ((((b.lon - a.lon) % 360) + 540) % 360 - 180) * w, kt: lerp(a.kt, b.kt), hpa: lerp(a.hpa, b.hpa), at: w < 0.5 ? a.t : b.t };
+  const near = w < 0.5 ? a : b, kt = lerp(a.kt, b.kt);
+  return { t, lat: lerp(a.lat, b.lat), lon: a.lon + ((((b.lon - a.lon) % 360) + 540) % 360 - 180) * w, kt, cat: catOf(kt), src: near.src, hpa: lerp(a.hpa, b.hpa), at: near.t };
 }
 
 export function cycForecast(c, t) {
