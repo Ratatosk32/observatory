@@ -52,9 +52,16 @@ NHC = 'https://www.nhc.noaa.gov/'
 NHC_BTK = 'https://ftp.nhc.noaa.gov/atcf/btk/'
 JTWC_RSS = 'https://www.metoc.navy.mil/jtwc/rss/jtwc.rss'
 ASCAT_RADIUS_KM = 1000.0
-ASCAT_REJECT = ('monitoring_not_usable', 'knmi_quality_control_fails', 'variational_quality_control_fails', 'land', 'ice',
-                'distance_to_gmf_too_large', 'data_are_redundant', 'no_meaningful_solution')
+ASCAT_REJECT = ('knmi_quality_control_fails', 'variational_quality_control_fails', 'distance_to_gmf_too_large', 'data_are_redundant',
+                'wind_inversion_not_successful', 'not_usable_for_visualisation', 'not_enough_good_sigma0_for_wind_retrieval',
+                'some_portion_of_wvc_is_over_land', 'some_portion_of_wvc_is_over_ice')
 ONE_MIN_AGENCIES = ('hurdat_atl', 'hurdat_epa', 'atcf', 'tcvitals', 'jtwc', 'nhc', 'cphc')
+AVG_MINUTES = {'tokyo': 10, 'reunion': 10, 'bom': 10, 'nadi': 10, 'wellington': 10, 'hko': 10, 'newdelhi': 3, 'cma': 2, 'rsmc': 10}
+TEN_TO_ONE = 0.93
+TO_1MIN = {2: 1.0, 3: 1.0, 10: 1 / TEN_TO_ONE}
+WIND_RULE = {'factor10to1': TEN_TO_ONE, 'factor3or2to1': 1.0, 'range': [0.88, 0.95], 'effect': [-0.02, 0.06],
+             'source': 'Harper, Kepert and Ginger 2010, Guidelines for converting between various wind averaging periods in tropical cyclone conditions, WMO/TD-No. 1555: at sea, 10-min = 0.93 x 1-min; at sea a 2- or 3-min mean equals the 1-min (draft table, Harper et al. 2008)',
+             'scale': 'Saffir-Simpson on 1-min sustained wind in kt: TD < 34, TS 34-63, 1: 64-82, 2: 83-95, 3: 96-112, 4: 113-136, 5: >= 137'}
 
 
 def log(msg):
@@ -326,7 +333,7 @@ def mtg_snap(blob, cache, stride):
             raise RuntimeError('no x/y coordinate variables; variables: ' + ', '.join(names[:40]))
         key = ('mtg', p['lon0'], stride)
         if key not in cache:
-            xa, ya = angles(f[xn], p['h'])[::stride], angles(f[yn], p['h'])[::stride]
+            xa, ya = -angles(f[xn], p['h'])[::stride], angles(f[yn], p['h'])[::stride]
             cache[key] = geos_latlon(xa, ya, p['h'], p['a'], p['b'], p['lon0'], p['sweep'])
         lat, lon = cache[key]
         d = f[hv]
@@ -334,7 +341,7 @@ def mtg_snap(blob, cache, stride):
         units = attr_text(d, 'units').lower()
         if units in ('km',):
             ht = ht * 1000
-        info = {'var': hv, 'units': units, 'shape': list(d.shape), 'sweep': p['sweep'], 'x_units': attr_text(f[xn], 'units')}
+        info = {'var': hv, 'units': units, 'shape': list(d.shape), 'sweep': p['sweep'], 'x_units': attr_text(f[xn], 'units'), 'x': 'negated: FCI x grows westward'}
     if lat.shape != ht.shape:
         raise RuntimeError(f'geolocation {lat.shape} and height {ht.shape} differ')
     good = np.isfinite(ht) & np.isfinite(lat) & (ht >= 0) & (ht < 25000)
@@ -726,25 +733,63 @@ def num(s):
         return None
 
 
+def sshs(kt):
+    if kt is None:
+        return None
+    for lim, c in ((137, '5'), (113, '4'), (96, '3'), (83, '2'), (64, '1'), (34, 'TS')):
+        if kt >= lim:
+            return c
+    return 'TD'
+
+
+def avg_minutes(agency):
+    a = (agency or '').lower()
+    if a in ONE_MIN_AGENCIES or a.startswith('jtwc') or a.startswith('hurdat'):
+        return 1
+    return AVG_MINUTES.get(a, 10)
+
+
+def wind_1min(kt, agency):
+    if kt is None:
+        return None, None, None
+    m = avg_minutes(agency)
+    if m == 1:
+        return round(kt), 'reported', m
+    return round(kt * TO_1MIN[m]), 'converted', m
+
+
 def ibtracs_recent(since):
     import csv
     text = http_get(IBTRACS, timeout=120).decode('utf-8', 'replace').splitlines()
-    rows = list(csv.DictReader(text))[1:]
+    return ibtracs_rows(list(csv.DictReader(text))[1:], since)
+
+
+def ibtracs_rows(rows, since):
     storms = {}
     for r in rows:
         t = datetime.datetime.strptime(r['ISO_TIME'], '%Y-%m-%d %H:%M:%S').replace(tzinfo=datetime.timezone.utc)
         if t.minute or t.hour % 6:
             continue
         usa = num(r['USA_WIND'])
+        wmo = num(r['WMO_WIND'])
         s = storms.setdefault(r['SID'], {'id': r['SID'], 'name': r['NAME'].title(), 'basin': r['BASIN'], 'agency': r['USA_AGENCY'] or r['WMO_AGENCY'],
-                                         'atcf': r['USA_ATCF_ID'], 'track': [], 'wind1min': 0, 'wind10min': 0})
-        wind = usa if usa is not None else num(r['WMO_WIND'])
+                                         'atcf': r['USA_ATCF_ID'], 'track': [], 'wind1min': 0, 'wind10min': 0, 'official': {}})
         if usa is not None:
+            kt, agency = usa, (r['USA_AGENCY'] or 'jtwc')
             s['wind1min'] += 1
-        elif wind is not None:
+        elif wmo is not None:
+            kt, agency = wmo, (r['WMO_AGENCY'] or '')
             s['wind10min'] += 1
+        else:
+            kt, agency = None, None
+        if wmo is not None and r['WMO_AGENCY']:
+            o = s['official']
+            if wmo >= o.get('peakKt', -1):
+                o.update(agency=r['WMO_AGENCY'], avgMin=avg_minutes(r['WMO_AGENCY']), peakKt=wmo, at=iso(t))
+        w1, how, m = wind_1min(kt, agency)
         pres = num(r['USA_PRES']) or num(r['WMO_PRES'])
-        s['track'].append([iso(t), round(float(r['LAT']), 1), round(float(r['LON']), 1), wind, pres, r['NATURE']])
+        s['track'].append([iso(t), round(float(r['LAT']), 1), round(float(r['LON']), 1), kt, pres, r['NATURE'],
+                           w1, sshs(w1), agency, m, kt, how])
     out = []
     for s in storms.values():
         last = datetime.datetime.strptime(s['track'][-1][0], '%Y-%m-%dT%H:%MZ').replace(tzinfo=datetime.timezone.utc)
@@ -754,8 +799,24 @@ def ibtracs_recent(since):
         s['peakKt'] = max(winds) if winds else None
         s['last'] = s['track'][-1][0]
         s['windAvg'] = '1-min (US agencies)' if s.pop('wind1min') >= s.pop('wind10min') else '10-min (WMO agency)'
+        finish_storm(s)
+        if not s['official']:
+            s['official'] = None
         out.append(s)
     return out
+
+
+def finish_storm(s):
+    fixes = [p for p in s['track'] if len(p) > 6 and p[6] is not None]
+    if not fixes:
+        s.update(wind1minPeakKt=None, category=None, windSource=None)
+        return
+    pk = max(fixes, key=lambda p: p[6])
+    hows = {p[11] for p in fixes}
+    s['wind1minPeakKt'] = pk[6]
+    s['category'] = pk[7]
+    s['peakAt'] = pk[0]
+    s['windSource'] = {'agency': pk[8], 'avgMin': pk[9], 'kt': pk[10], 'how': pk[11] if len(hows) == 1 else 'mixed'}
 
 
 def simplify(ring, tol):
@@ -823,17 +884,20 @@ def nhc_storm(sid, tol):
         lon = float(p[7][:-1]) / 10 * (1 if p[7][-1] == 'E' else -1)
         if len(p) > 27 and p[27] and p[27] != 'INVEST' and not p[27].startswith('GENESIS'):
             name = p[27].title()
-        pts[iso(t)] = [iso(t), lat, lon, num(p[8]), num(p[9]), p[10]]
+        kt = num(p[8])
+        w1, how, m = wind_1min(kt, 'nhc')
+        pts[iso(t)] = [iso(t), lat, lon, kt, num(p[9]), p[10], w1, sshs(w1), 'nhc', m, kt, how]
     track = [pts[k] for k in sorted(pts)]
     out = {'id': s[:8].upper(), 'name': name, 'agency': 'NHC', 'windAvg': '1-min (NHC)', 'track': track,
            'peakKt': max((x[3] for x in track if x[3] is not None), default=None)}
+    finish_storm(out)
     z = zipfile.ZipFile(io.BytesIO(http_get(f'{NHC}gis/forecast/archive/{s}_5day_latest.zip')))
     names = z.namelist()
     pgn = next(n for n in names if n.endswith('_pgn.shp'))
     pts_dbf = next(n for n in names if n.endswith('_pts.dbf'))
     ring = max(shp_rings(z.read(pgn)), key=len)
     meta = dbf_rows(z.read(pgn.replace('.shp', '.dbf')))[0]
-    fc = [{'tau': int(float(r['TAU'])), 'lat': float(r['LAT']), 'lon': float(r['LON']), 'kt': float(r['MAXWIND']), 'type': r['TCDVLP'], 'valid': r['FLDATELBL']}
+    fc = [{'tau': int(float(r['TAU'])), 'lat': float(r['LAT']), 'lon': float(r['LON']), 'kt': float(r['MAXWIND']), 'wind1minKt': round(float(r['MAXWIND'])), 'category': sshs(float(r['MAXWIND'])), 'type': r['TCDVLP'], 'valid': r['FLDATELBL']}
           for r in dbf_rows(z.read(pts_dbf))]
     out['forecast'] = {'advisory': meta.get('ADVISNUM'), 'issued': meta.get('ADVDATE'), 'hours': int(float(meta.get('FCSTPRD') or 0)),
                        'cone': [[round(x, 2), round(y, 2)] for x, y in simplify(ring, tol)], 'conePointsRaw': len(ring), 'points': fc}
@@ -852,6 +916,11 @@ def gdacs_events(since, tol):
              'from': p['fromdate'], 'to': p['todate'], 'source': p.get('source'), 'maxWindKmh': round((p.get('severitydata') or {}).get('severity') or 0),
              'lonlat': ft['geometry']['coordinates'], 'countries': [c['countryname'] for c in p.get('affectedcountries') or []],
              'report': (p.get('url') or {}).get('report')}
+        src = (p.get('source') or '').upper()
+        kt = e['maxWindKmh'] / 1.852 if e['maxWindKmh'] else None
+        if kt is not None:
+            w1, how, m = wind_1min(kt, 'jtwc' if src in ('JTWC', 'NHC', 'CPHC') else 'rsmc')
+            e.update(peak1minKt=w1, category=sshs(w1), windSource={'agency': p.get('source'), 'avgMin': m, 'kt': round(kt), 'how': how})
         try:
             g = get_json(f"{GDACS}polygons/getgeometry?eventtype=TC&eventid={p['eventid']}&episodeid={p['episodeid']}").get('features') or []
             cones = [x for x in g if x['properties'].get('Class') == 'Poly_Cones']
@@ -922,6 +991,8 @@ def layer_cyclones(tol=0.15):
                 'wind': 'JTWC and NHC give 1-minute sustained winds; the RSMCs (Meteo-France La Reunion, BoM, Fiji, JMA, IMD) give 10-minute winds, about 7 to 12% lower; GDACS mixes them by source'},
         'live': {'gdacs': f'{GDACS}events/geteventlist/SEARCH?eventlist=TC&alertlevel=green;orange;red', 'jtwc': JTWC_RSS},
         'credit': 'IBTrACS v04r01 ACTIVE (NOAA NCEI; Knapp et al. 2010); GDACS (European Commission JRC, UN OCHA, UNOSAT); NOAA National Hurricane Center; Joint Typhoon Warning Center',
+        'windRule': WIND_RULE,
+        'trackEnc': '[time, lat, lon, wind kt as reported, pressure hPa, nature, 1-min wind kt, category, agency, averaging minutes, agency kt, reported or converted]',
     }
     n = write_json('atmos-cyclones.json', out)
     log(f"atmos: cyclones: active {out['active']}, {len(recent)} recent tracks, {len(events)} GDACS events, NHC example {[s['name'] for s in example]}; feeds {feeds}; {n} B")
@@ -955,6 +1026,8 @@ def ascat_read(blob):
     check['cells'] = int(np.isfinite(spd).sum())
     check['kept'] = int(ok.sum())
     check['flags_used'] = [n for n in meanings if n in ASCAT_REJECT]
+    check['flags_missing'] = [n for n in ASCAT_REJECT if n not in meanings]
+    check['rejected'] = int((rej & np.isfinite(spd)).sum())
     return {'lat': lat[ok], 'lon': lon[ok], 'u': u[ok], 'v': v[ok], 'spd': spd[ok], 't': t[ok]}, check
 
 
@@ -1017,7 +1090,7 @@ def layer_wind(cyc, deadline, token):
                 state='ok' if centres else 'empty', reason=None if centres else 'no active cyclone; one product read as a format check')
     n = write_json('atmos-wind.json', base)
     log(f"atmos: ASCAT {base['state']}: {len(inputs)} products read, {len(passes)} passes near cyclones, {len(rows)} cells; "
-        f"wind_dir {json.dumps((check or {}).get('wind_dir'))} assumed {(check or {}).get('assumed')}; flags used {(check or {}).get('flags_used')}; {n} B")
+        f"wind_dir {json.dumps((check or {}).get('wind_dir'))} assumed {(check or {}).get('assumed')}; flags used {(check or {}).get('flags_used')}, missing {(check or {}).get('flags_missing')}, rejected {(check or {}).get('rejected')}; {n} B")
     return base['state']
 
 
