@@ -198,3 +198,28 @@ export async function fetchGdacsLive(signal) {
   }
   return out;
 }
+
+let flowP = null;
+export function loadFlow() {
+  if (!flowP) flowP = K.loadJson('data/atmos-flow.json').then((F) => {
+    const lv = (L) => {
+      if (!L || !L.uv) return null;
+      const raw = Uint8Array.from(atob(L.uv), (ch) => ch.charCodeAt(0)), n = L.nlat * L.nlon, u = new Float32Array(n), v = new Float32Array(n);
+      for (let k = 0; k < n; k++) { const a = raw[2 * k], b = raw[2 * k + 1]; u[k] = (a > 127 ? a - 256 : a) * L.step; v[k] = (b > 127 ? b - 256 : b) * L.step; }
+      return { u, v, nlat: L.nlat, nlon: L.nlon, lat0: L.lat0, lon0: L.lon0, d: L.dlat, max: L.maxMs, p99: L.p99Ms };
+    };
+    const c = String(F.cycle || '');
+    const run = c.length >= 10 ? Date.UTC(+c.slice(0, 4), +c.slice(4, 6) - 1, +c.slice(6, 8), +c.slice(8, 10)) / 1000 + (F.fh || 0) * 3600 : null;
+    return { sfc: lv(F.levels && F.levels['10_m_above_ground']), jet: lv(F.levels && F.levels['250_mb']), run, how: F.how || 'model' };
+  }).catch(() => null);
+  return flowP;
+}
+
+export function windAt(L, lat, lon) {
+  const fy = (L.lat0 - lat) / L.d, fx = ((((lon - L.lon0) % 360) + 360) % 360) / L.d;
+  const y0 = Math.max(0, Math.min(L.nlat - 2, Math.floor(fy))), x0 = Math.floor(fx) % L.nlon, x1 = (x0 + 1) % L.nlon;
+  const wy = Math.max(0, Math.min(1, fy - y0)), wx = fx - Math.floor(fx);
+  const at = (A, y, x) => A[y * L.nlon + x];
+  const bil = (A) => (at(A, y0, x0) * (1 - wx) + at(A, y0, x1) * wx) * (1 - wy) + (at(A, y0 + 1, x0) * (1 - wx) + at(A, y0 + 1, x1) * wx) * wy;
+  return [bil(L.u), bil(L.v)];
+}

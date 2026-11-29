@@ -35,6 +35,61 @@ const layerOn = (id) => !!layers[id];
 let CYC = AT.buildCyclones(null);
 const cycLive = { at: 0, timer: 0, ctl: null, ok: null };
 let cycList = [], cycLabels = [];
+const flow = { data: null, loading: false, err: false };
+const flowCache = { key: '', lines: null };
+function ensureFlow() {
+  if (flow.data || flow.loading) return;
+  flow.loading = true;
+  AT.loadFlow().then((d) => { flow.data = d; flow.err = !d; flow.loading = false; flowCache.key = ''; layersUi(); legend(); redraw(); });
+}
+function flowLines() {
+  const L = flow.data && flow.data[flowLvl()];
+  if (!L) return null;
+  const key = `${viewKey()}|${flowLvl()}`;
+  if (flowCache.key === key) return flowCache.lines;
+  const R = Rk(), stepDeg = 0.55 / Math.sqrt(view.k), seed = 4.2 / Math.sqrt(view.k), lines = [];
+  const cap = box.phone ? 700 : 1600, top = Math.max(15, L.p99 || 20);
+  for (let la = -84; la <= 84 && lines.length < cap; la += seed) {
+    const dl = seed / Math.max(0.2, Math.cos(la * DEG));
+    for (let lo = -180 + ((la * 7.3) % dl); lo < 180 && lines.length < cap; lo += dl) {
+      const jl = la + (hash3(la * 10, lo * 10, 3) - 0.5) * seed, jo = lo + (hash3(lo * 10, la * 10, 5) - 0.5) * dl;
+      const p0 = projLL(jl, jo);
+      if (p0.z < 0.1 || p0.x < -20 || p0.y < -20 || p0.x > box.w + 20 || p0.y > box.h + 20) continue;
+      const pts = [[p0.x, p0.y]];
+      let a = jl, b = jo, sp = 0;
+      for (let k = 0; k < 14; k++) {
+        const [u, v] = AT.windAt(L, a, b), m = Math.hypot(u, v);
+        if (m < 0.3) break;
+        sp += m;
+        a += v / m * stepDeg; b += u / m * stepDeg / Math.max(0.15, Math.cos(a * DEG));
+        const p = projLL(a, b);
+        if (p.z < 0.05) break;
+        pts.push([p.x, p.y]);
+      }
+      if (pts.length > 3) lines.push({ pts, sp: sp / (pts.length - 1), n: clamp(sp / (pts.length - 1) / top, 0, 1) });
+    }
+  }
+  flowCache.key = key; flowCache.lines = lines;
+  return lines;
+}
+function drawFlow(g, now) {
+  if (!layerOn('flow')) return;
+  if (!flow.data) { ensureFlow(); return; }
+  const lines = flowLines();
+  if (!lines) return;
+  const c = C(), moving = st.playing && !K.reduceMotion;
+  g.save(); g.strokeStyle = c.ink; g.lineWidth = 1; g.lineCap = 'round';
+  for (let b = 0; b < 4; b++) {
+    const lo = b / 4, hi = (b + 1) / 4, set = lines.filter((l) => l.n >= lo && (l.n < hi || b === 3));
+    if (!set.length) continue;
+    g.globalAlpha = (c.dark ? 0.16 : 0.22) + 0.3 * hi;
+    if (moving) { g.setLineDash([9, 21]); g.lineDashOffset = -((now / 1000) * 6 * (lo + 0.125) * Math.max(15, flow.data[flowLvl()].p99 || 20)) % 30; } else g.setLineDash([]);
+    g.beginPath();
+    for (const l of set) { g.moveTo(l.pts[0][0], l.pts[0][1]); for (let k = 1; k < l.pts.length; k++) g.lineTo(l.pts[k][0], l.pts[k][1]); }
+    g.stroke();
+  }
+  g.restore();
+}
 const OZ_DAY = AT.OZ ? (() => { const d = new Date(`${AT.OZ.day}T00:00:00Z`); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; })() : '';
 const TOP_WORDS = 'from the satellite’s infrared and a model temperature profile';
 
@@ -167,8 +222,8 @@ function setClouds(on) {
 function cloudUi() {
   const b = $('#eClouds'), n = $('#eCloudNote');
   if (!b || !n) return;
-  b.classList.toggle('on', clouds.on); b.setAttribute('aria-pressed', String(clouds.on));
-  if (!G) { b.hidden = true; layersUi(); return; }
+  b.setAttribute('aria-checked', String(clouds.on));
+  if (!G) { layersUi(); return; }
   n.hidden = !clouds.on;
   if (!clouds.on) return;
   if (!n.dataset.watch) {
@@ -903,6 +958,7 @@ function drawOverlay(now) {
   if (!box.w || !entered) return;
   const g = ov, c = C();
   g.clearRect(0, 0, box.w, box.h);
+  drawFlow(g, now);
   if (!st.live || st.lightA > 0) {
     const h = hourOf(st.t), f = clamp((st.t - T0) / 3600 - h, 0, 1);
     const hA = buildHaze(h), hB = h + 1 < HOURS ? buildHaze(h + 1) : null;
@@ -1152,12 +1208,50 @@ function zoomUi() {
   layersUi();
 }
 function layersUi() {
-  const b = $('#eLayers'), z = $('#earthRoot .ezoom'), p = $('#eLayersPop .pop-body'), cl = $('#eClouds'), rs = $('#eZoomReset');
+  const b = $('#eLayers'), z = $('#earthRoot .ezoom'), p = $('#eLayersPop .pop-body'), rs = $('#eZoomReset');
   if (!b || !z || !p) return;
-  if (compactQ.matches) { if (cl.parentElement !== p) { p.prepend(cl); p.append(rs); } }
-  else if (cl.parentElement !== z) { z.insertBefore(rs, b); z.insertBefore(cl, b); setLayers(false); }
-  b.hidden = cl.hidden && rs.hidden;
-  if (b.hidden) setLayers(false);
+  if (compactQ.matches) { if (rs.parentElement !== p) p.append(rs); }
+  else if (rs.parentElement !== z) { z.insertBefore(rs, b); setLayers(false); }
+  for (const r of p.querySelectorAll('.lrow[data-layer]')) {
+    const id = r.dataset.layer, off = layerOff(id);
+    r.setAttribute('aria-checked', String(id === 'clouds' ? clouds.on : !off && layerOn(id)));
+    r.setAttribute('aria-disabled', String(!!off));
+    const sm = r.querySelector('.lsrc');
+    if (sm) sm.textContent = layerSrc(id);
+  }
+  const lv = $('#eFlowLvl');
+  if (lv) { lv.hidden = !layerOn('flow'); lv.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.lvl === flowLvl()))); }
+}
+const LAYER_ROWS = [
+  ['cyclones', 'Cyclones', 'live'], ['ozone', 'Ozone hole', 'nightly'], ['winds', 'Ocean winds', 'nightly'], ['clouds', 'Clouds', 'live'], ['flow', 'Wind flow', 'model'],
+];
+function layerRowsHtml() {
+  return LAYER_ROWS.map(([id, name, mk]) => `<button class="lrow" type="button" role="switch" aria-checked="false" data-layer="${id}"${id === 'clouds' ? ' id="eClouds"' : ''}><span class="lsw"></span><span class="lt"><b>${name}</b>${mk === 'model' ? '<span class="prov model">◆</span>' : `<span class="prov ${mk}"></span>`}<small class="lsrc"></small></span></button>${id === 'flow' ? '<div class="seg sm" id="eFlowLvl" role="radiogroup" aria-label="Wind flow level" hidden><button type="button" role="radio" data-lvl="sfc" title="10 m above the ground">Surface</button><button type="button" role="radio" data-lvl="jet" title="250 hPa, about 10 km up">Jet stream</button></div>' : ''}`).join('');
+}
+function layerOff(id) {
+  if (id === 'ozone') return !AT.OZ;
+  if (id === 'winds') return !AT.WIND || !AT.WIND.cells.length;
+  if (id === 'clouds') return !G;
+  return false;
+}
+const flowLvl = () => (layers.flowLvl === 'jet' ? 'jet' : 'sfc');
+function layerSrc(id) {
+  const t = cycTime();
+  if (id === 'cyclones') { const n = cycAlive(t).length; return `JTWC, NHC and the regional centres via GDACS · ${n ? `${n} active` : 'none active'}`; }
+  if (id === 'ozone') return AT.OZ ? `TROPOMI total column, ${OZ_DAY} · ${AT.OZ.hole ? `${AT.OZ.area.toFixed(1)} M km² under 220 DU` : 'no hole'}` : 'did not load';
+  if (id === 'winds') return AT.WIND && AT.WIND.cells.length ? `ASCAT on Metop-B and -C, last 24 h, 0.5° · zoom 2 or a cyclone` : `ASCAT · ${AT.WIND && AT.WIND.reason ? AT.WIND.reason : 'no winds in this file'}`;
+  if (id === 'clouds') return 'infrared now, five satellites, opt-in';
+  if (id === 'flow') { const r = flow.data && flow.data.run, d = r ? dOf(r) : null; return d ? `GFS model analysis, ${hhmm(r)} UTC ${d.getUTCDate()} ${MON[d.getUTCMonth()]}, 2°; not the map’s time` : flow.err ? 'did not load' : 'GFS model analysis, 2°'; }
+  return '';
+}
+function setLayer(id, on) {
+  if (layerOff(id)) return;
+  if (id === 'clouds') { setClouds(on); layersUi(); return; }
+  layers[id] = on;
+  try { localStorage.setItem(LAYER_KEY, JSON.stringify(layers)); } catch {}
+  if (id === 'flow' && on) ensureFlow();
+  glDirty = true; flowCache.key = '';
+  layersUi(); legend(); if (!st.sel) renderCard(); redraw();
 }
 function setLayers(open) {
   const b = $('#eLayers'), p = $('#eLayersPop');
@@ -1168,6 +1262,8 @@ function setLayers(open) {
 function wireLayers() {
   const b = $('#eLayers'), p = $('#eLayersPop');
   b.addEventListener('click', () => setLayers(p.hidden));
+  p.querySelectorAll('.lrow[data-layer]').forEach((r) => r.addEventListener('click', () => { const id = r.dataset.layer; setLayer(id, r.getAttribute('aria-checked') !== 'true'); }));
+  p.querySelectorAll('#eFlowLvl button').forEach((x) => x.addEventListener('click', () => { layers.flowLvl = x.dataset.lvl; try { localStorage.setItem(LAYER_KEY, JSON.stringify(layers)); } catch {} flowCache.key = ''; layersUi(); legend(); redraw(); }));
   document.addEventListener('pointerdown', (e) => { if (!p.hidden && e.target instanceof Node && !p.contains(e.target) && !b.contains(e.target)) setLayers(false); });
   p.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); setLayers(false); b.focus(); } });
   p.querySelector('.pop-x').addEventListener('click', () => { setLayers(false); b.focus(); });
@@ -1231,7 +1327,6 @@ function wire() {
   $('#eZoomIn').addEventListener('click', () => zoomAt(box.cx, box.cy, 1.5));
   $('#eZoomOut').addEventListener('click', () => zoomAt(box.cx, box.cy, 1 / 1.5));
   $('#eZoomReset').addEventListener('click', resetView);
-  $('#eClouds').addEventListener('click', () => setClouds(!clouds.on));
   wireLayers();
   makeTimeDock();
   document.addEventListener('visibilitychange', () => {
@@ -1321,7 +1416,7 @@ function selectStorm(i, fly = true) {
 
 function legend() {
   const c = C();
-  $('#eLegend').innerHTML = `<span class="k"><span class="sw" style="background:${tokens.bolt};box-shadow:0 0 0 3px ${tokens.ember}66"></span>flash (${LI_ON ? 'GOES GLM, MTG LI' : 'GOES GLM'})</span><span class="k"><span class="sw" style="background:${tokens.ember}"></span>last hour</span><span class="k"><span class="sw" style="background:${tokens.aurora}"></span>aurora chance 10–50% <small class="prov model" title="model">◆</small></span>${AT.OZ && AT.OZ.hole && layerOn('ozone') ? `<span class="k"><span class="sw" style="background:${tokens.ozone}"></span>ozone under 220 DU, ${OZ_DAY}</span>` : ''}<span class="k"><span class="sw sq hatchsw"></span>no open lightning data</span><span class="k"><span class="sw ring" style="border-color:${c.gold}"></span>geomagnetic pole</span>`;
+  $('#eLegend').innerHTML = `<span class="k"><span class="sw" style="background:${tokens.bolt};box-shadow:0 0 0 3px ${tokens.ember}66"></span>flash (${LI_ON ? 'GOES GLM, MTG LI' : 'GOES GLM'})</span><span class="k"><span class="sw" style="background:${tokens.ember}"></span>last hour</span><span class="k"><span class="sw" style="background:${tokens.aurora}"></span>aurora chance 10–50% <small class="prov model" title="model">◆</small></span>${AT.OZ && AT.OZ.hole && layerOn('ozone') ? `<span class="k"><span class="sw" style="background:${tokens.ozone}"></span>ozone under 220 DU, ${OZ_DAY}</span>` : ''}${layerOn('flow') && flow.data ? `<span class="k"><span class="sw" style="background:${c.ink3}"></span>wind flow, GFS ${flowLvl() === 'jet' ? '250 hPa' : '10 m'} <small class="prov model" title="model">◆</small> streaks not to time scale</span>` : ''}<span class="k"><span class="sw sq hatchsw"></span>no open lightning data</span><span class="k"><span class="sw ring" style="border-color:${c.gold}"></span>geomagnetic pole</span>`;
 }
 
 function kpStr(kp) {
@@ -2110,7 +2205,7 @@ function buildDom() {
     qid: 'h-emap', stageCls: 'e-map', mainCls: 'emain', wrapCls: 'e-wrap', pillId: 'eTools',
     question: 'Where is the night sky glowing?',
     canvas: '<div class="e-stage"><canvas id="earthGl" tabindex="0" aria-label="Globe with the two polar caps. Drag to turn, wheel or pinch to zoom, plus and minus zoom, 0 resets, arrows turn."></canvas><canvas id="earthOv" aria-hidden="true"></canvas></div>',
-    zoom: '<div class="zoom ezoom"><button class="btn sm" type="button" id="eZoomIn" aria-label="Zoom in" title="Zoom in">+</button><button class="btn sm" type="button" id="eZoomOut" aria-label="Zoom out" title="Zoom out">−</button><button class="btn sm" type="button" id="eZoomReset" hidden>Reset view</button><button class="btn sm" type="button" id="eClouds" aria-pressed="false" title="Show today’s clouds from five weather satellites">Clouds</button><button class="btn sm elayers" type="button" id="eLayers" aria-haspopup="dialog" aria-expanded="false" aria-controls="eLayersPop">' + icon('layers') + '<span>Layers</span></button><div class="elayers-pop" id="eLayersPop" role="dialog" aria-label="Layers" hidden><div class="pop-head"><h3>Layers</h3><button type="button" class="btn icon quiet sm pop-x" aria-label="Close" title="Close (Esc)">' + icon('close') + '</button></div><div class="pop-body"><p class="pop-note">Today’s clouds from five weather satellites, over the globe and the caps.</p></div></div></div>',
+    zoom: '<div class="zoom ezoom"><button class="btn sm" type="button" id="eZoomIn" aria-label="Zoom in" title="Zoom in">+</button><button class="btn sm" type="button" id="eZoomOut" aria-label="Zoom out" title="Zoom out">−</button><button class="btn sm" type="button" id="eZoomReset" hidden>Reset view</button><button class="btn sm elayers" type="button" id="eLayers" aria-haspopup="dialog" aria-expanded="false" aria-controls="eLayersPop">' + icon('layers') + '<span>Layers</span></button><div class="elayers-pop" id="eLayersPop" role="dialog" aria-label="Layers" hidden><div class="pop-head"><h3>Layers</h3><button type="button" class="btn icon quiet sm pop-x" aria-label="Close" title="Close (Esc)">' + icon('close') + '</button></div><div class="pop-body">' + layerRowsHtml() + '<p class="pop-note">Marks: <span class="prov live"></span> live · <span class="prov nightly"></span> nightly · <span class="prov model">◆</span> model.</p></div></div></div>',
     overlay: '<p class="note ecloud" id="eCloudNote" aria-live="polite" hidden></p>',
     views: { nav: 'ePresets', label: 'Guided views of the Earth', first: 'Everything' },
     dockCls: 'etime',
@@ -2191,6 +2286,8 @@ async function enter(objId) {
   pollCyclones();
   if (!cycLive.timer) cycLive.timer = setInterval(pollCyclones, 60000);
   if (cloudPref() && !clouds.on) setClouds(true); else cloudUi();
+  if (layerOn('flow')) ensureFlow();
+  layersUi();
 }
 function leave() {
   entered = false; stopGlide(); setPlay(false); live.stop(); K.hideTip(); idleStop();
