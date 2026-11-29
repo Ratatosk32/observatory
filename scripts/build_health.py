@@ -13,7 +13,8 @@ ANTARES = 'https://api.antares.noirlab.edu/v1/loci'
 UA = 'observatory-data-refresh'
 MJD0 = datetime.date(1858, 11, 17)
 HISTORY_DAYS = 60
-STEPS = ['stars', 'asteroids', 'dm', 'showcase', 'tonight', 'earth']
+STEPS = ['stars', 'asteroids', 'dm', 'showcase', 'tonight', 'earth', 'atmos']
+ATMOS = [('clouds', 'atmos-clouds.json'), ('ozone', 'atmos-ozone.json'), ('cyclones', 'atmos-cyclones.json'), ('wind', 'atmos-wind.json'), ('flow', 'atmos-flow.json')]
 
 
 def warn(msg):
@@ -111,6 +112,34 @@ def earth_block():
         return None
 
 
+def atmos_block():
+    out = {}
+    for key, name in ATMOS:
+        try:
+            with open(os.path.join(DATA, name), encoding='utf-8') as f:
+                d = json.load(f)
+        except Exception as e:
+            warn(f'health: could not read {name} ({e})')
+            out[key] = {'state': 'missing'}
+            continue
+        row = {'state': d.get('state', 'sample'), 'built': d.get('built'), 'stale': bool(d.get('stale'))}
+        if d.get('reason'):
+            row['reason'] = d['reason']
+        if key == 'clouds':
+            row.update(window=d.get('window'), withTop=(d.get('summary') or {}).get('withTop'), cells=(d.get('summary') or {}).get('cells'),
+                       files=d.get('files'), expected=d.get('expected'), mtg=(d.get('mtg') or {}).get('state'))
+        elif key == 'ozone':
+            row.update(day=d.get('day'), src=(d.get('src') or {}).get('id'), covered=(d.get('stats') or {}).get('covered_fraction'))
+        elif key == 'cyclones':
+            row.update(asOf=d.get('asOf'), active=d.get('active'), feeds=d.get('feeds'))
+        elif key == 'wind':
+            row.update(products=len(d.get('inputs') or []), passes=len(d.get('passes') or []))
+        elif key == 'flow':
+            row.update(cycle=d.get('cycle'))
+        out[key] = row
+    return out
+
+
 def verdict(today, fink_last, antares_last, newest, steps, reachable):
     upstream = max([d for d in (fink_last, antares_last) if d], default=None)
     failed = [k for k, v in steps.items() if v in ('failure', 'fallback')]
@@ -160,7 +189,7 @@ def main():
     if args.fallbacks and os.path.exists(args.fallbacks):
         with open(args.fallbacks, encoding='utf-8') as f:
             fallbacks = {os.path.basename(x.strip()) for x in f if x.strip()}
-    for k, name in (('stars', 'stars.json'), ('asteroids', 'asteroids.json'), ('dm', 'cmb.json'), ('showcase', 'showcase.json'), ('tonight', 'tonight.json'), ('earth', 'earth.json')):
+    for k, name in (('stars', 'stars.json'), ('asteroids', 'asteroids.json'), ('dm', 'cmb.json'), ('showcase', 'showcase.json'), ('tonight', 'tonight.json'), ('earth', 'earth.json'), ('atmos', 'atmos-ozone.json'), ('atmos', 'atmos-clouds.json'), ('atmos', 'atmos-cyclones.json'), ('atmos', 'atmos-wind.json'), ('atmos', 'atmos-flow.json')):
         if name in fallbacks:
             steps[k] = 'fallback'
 
@@ -182,6 +211,7 @@ def main():
         'site': newest,
         'verdict': verdict(today, fink_last, antares_last, newest, steps, reachable),
         'earth': earth_block(),
+        'atmos': atmos_block(),
         'links': {'rubin': 'https://rubinobservatory.org/for-scientists/rubin-101/live-status', 'fink': 'https://lsst.fink-portal.org/', 'antares': 'https://antares.noirlab.edu/'},
     }
     with open(os.path.join(DATA, 'health.json'), 'w', encoding='utf-8') as f:
