@@ -2,6 +2,7 @@ import argparse
 import base64
 import concurrent.futures
 import datetime
+import gzip
 import hashlib
 import io
 import json
@@ -23,6 +24,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from grib2lite import decode as grib_decode
+import nc3lite
 
 ROOT = os.path.dirname(HERE)
 SITE_DATA = os.path.join(ROOT, 'site', 'data')
@@ -190,7 +192,7 @@ def eum_search(collection, t0, t1, extra=None, limit=500):
             a, _, b = (p.get('date') or '').partition('/')
             links = p.get('links') or {}
             data = (links.get('data') or [{}])[0].get('href')
-            entries = [e.get('href') for e in links.get('sip-entries') or [] if (e.get('href') or '').endswith('.nc')]
+            entries = [e.get('href') for e in links.get('sip-entries') or [] if (e.get('href') or '').endswith(('.nc', '.nc.gz'))]
             if a and data:
                 out.append({'id': f.get('id'), 't0': a, 't1': b or a, 'href': data, 'nc': entries[0] if entries else None})
         si += len(feats)
@@ -200,13 +202,22 @@ def eum_search(collection, t0, t1, extra=None, limit=500):
 
 def h5_open(blob):
     import h5py
+    if blob[:2] == b'\x1f\x8b':
+        blob = gzip.decompress(blob)
     if zipfile.is_zipfile(io.BytesIO(blob)):
         z = zipfile.ZipFile(io.BytesIO(blob))
-        names = [n for n in z.namelist() if n.endswith('.nc')]
+        names = [n for n in z.namelist() if n.endswith(('.nc', '.nc.gz'))]
         if not names:
-            raise RuntimeError('zip holds no .nc file')
+            raise RuntimeError(f'zip holds no .nc file: {z.namelist()[:6]}')
         blob = z.read(names[0])
-    return h5py.File(io.BytesIO(blob), 'r')
+        if blob[:2] == b'\x1f\x8b':
+            blob = gzip.decompress(blob)
+    if nc3lite.is_classic(blob):
+        return nc3lite.File(blob)
+    try:
+        return h5py.File(io.BytesIO(blob), 'r')
+    except OSError as e:
+        raise RuntimeError(f'{e}; first bytes {blob[:16]!r}, {len(blob)} B') from None
 
 
 def scaled(d, idx=()):
