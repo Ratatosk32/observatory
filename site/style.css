@@ -727,6 +727,31 @@ button.link:hover { text-decoration: underline; }
 .erow .spark path { fill: none; stroke: var(--ember); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .erow .spark .cur { stroke: var(--gold); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .erow .pk { font-size: var(--t-small); color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.e-cyc .eempty { margin: 0 0 6px; font-size: var(--t-body); color: var(--ink); }
+.ecycs { display: grid; gap: 2px; }
+.ecrow, .eozrow { width: 100%; background: none; border: 0; border-radius: var(--r-1); font: inherit; font-size: var(--t-small); color: var(--ink2); text-align: left; cursor: pointer; }
+.ecrow { display: grid; grid-template-columns: minmax(110px, 180px) 120px minmax(0, 1fr); gap: 4px 12px; align-items: center; min-height: 40px; padding: 4px 6px; }
+.ecrow:hover, .eozrow:hover { background: var(--hover); }
+.ecrow:focus-visible, .eozrow:focus-visible { outline: 2px solid var(--gold-ink); outline-offset: 1px; }
+.ecrow .nm { min-width: 0; }
+.ecrow .nm b, .ecrow .nm small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ecrow .nm b { font-size: var(--t-body); font-weight: 600; color: var(--ink); }
+.ecrow .nm small { font-size: var(--t-micro); color: var(--ink3); }
+.ecrow .pk, .eozrow .oz-t { display: flex; gap: 6px; min-width: 0; }
+.ecrow b, .eozrow b { color: var(--ink); font-weight: 600; }
+.e-cyc .hw { flex: none; display: flex; }
+.wstrip { display: block; width: 120px; height: 24px; overflow: visible; }
+.wstrip path { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; }
+.wstrip path.fc { stroke: var(--ink2); stroke-dasharray: 3 2; }
+.wstrip path.hot { stroke: var(--accent); }
+.wstrip circle { fill: var(--ink); }
+.wstrip circle.hot { fill: var(--accent); }
+.wstrip .th { stroke: var(--ink3); stroke-width: 1; stroke-dasharray: 1 2; }
+.wstrip .cur { stroke: var(--gold); stroke-width: 1.5; }
+span.wstrip { display: flex; align-items: center; font-size: var(--t-micro); color: var(--ink3); white-space: nowrap; }
+.ecrow.ended .wstrip { opacity: 0.6; }
+.eozrow { display: grid; gap: 6px; padding: 6px; }
+#eOzPanel { display: block; width: 100%; height: 120px; }
 #eCardBody dl.efacts { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 #eCardBody dl.efacts dd { font-size: var(--t-body); font-weight: 500; }
 #eCardBody canvas.erate { height: 90px; }
@@ -746,6 +771,8 @@ ul.watch small { display: block; color: var(--ink3); font-size: var(--t-small); 
   #eStrip { height: 224px; }
   .erow { grid-template-columns: minmax(96px, 128px) minmax(0, 1fr); }
   .erow .spark, .erow .pk { display: none; }
+  .ecrow { grid-template-columns: minmax(0, 1fr) 120px; }
+  .ecrow .pk { grid-column: 1 / -1; }
 }
 .ecloud .cred { color: var(--ink3); font-size: var(--t-micro); }
 .ecloud button.link { font-size: var(--t-small); margin-left: 4px; }
@@ -756,16 +783,16 @@ ul.watch small { display: block; color: var(--ink3); font-size: var(--t-small); 
 :is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .chead p { margin: 0; }
 :is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .ch-prov { display: flex; gap: 6px; }
 :is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .ch-prov b, :is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .ch-lad b { color: var(--ink); font-weight: 600; }
-:is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .pv { flex: none; width: 22px; height: 9px; overflow: visible; align-self: flex-start; margin-top: 5px; }
-:is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .pv .cv { fill: var(--gold); stroke: var(--gold); stroke-width: 1; stroke-linejoin: round; }
-:is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .pv .ct { stroke: var(--gold); stroke-width: 1.6; }
-:is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .pv .cd { stroke: var(--gold); stroke-width: 1.4; stroke-dasharray: 2 2; display: none; }
-:is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .pv:is(.how-indirect, .how-typical, .how-model) .cv { fill: none; }
-:is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .pv.how-weak .cv { fill: none; stroke-dasharray: 1.5 1.5; }
-:is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .pv.how-none :is(.cv, .ct) { fill: none; stroke: var(--ink3); stroke-dasharray: 2 2; }
+:is(#cardBody, #eCardBody, #sCardBody, #dCardBody, .inst) .pv { flex: none; width: 22px; height: 9px; overflow: visible; align-self: flex-start; margin-top: 5px; }
+:is(#cardBody, #eCardBody, #sCardBody, #dCardBody, .inst) .pv .cv { fill: var(--gold); stroke: var(--gold); stroke-width: 1; stroke-linejoin: round; }
+:is(#cardBody, #eCardBody, #sCardBody, #dCardBody, .inst) .pv .ct { stroke: var(--gold); stroke-width: 1.6; }
+:is(#cardBody, #eCardBody, #sCardBody, #dCardBody, .inst) .pv .cd { stroke: var(--gold); stroke-width: 1.4; stroke-dasharray: 2 2; display: none; }
+:is(#cardBody, #eCardBody, #sCardBody, #dCardBody, .inst) .pv:is(.how-indirect, .how-typical, .how-model) .cv { fill: none; }
+:is(#cardBody, #eCardBody, #sCardBody, #dCardBody, .inst) .pv.how-weak .cv { fill: none; stroke-dasharray: 1.5 1.5; }
+:is(#cardBody, #eCardBody, #sCardBody, #dCardBody, .inst) .pv.how-none :is(.cv, .ct) { fill: none; stroke: var(--ink3); stroke-dasharray: 2 2; }
 #dCardBody canvas.dhero { height: 70px; }
 #dCardBody .hero-cap { color: var(--ink3); margin: 2px 0 12px; }
-:is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .pv:is(.how-typical, .how-model) .cd { display: inline; }
+:is(#cardBody, #eCardBody, #sCardBody, #dCardBody, .inst) .pv:is(.how-typical, .how-model) .cd { display: inline; }
 :is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .ch-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 2px; }
 :is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .ch-links a { font-weight: 600; font-size: var(--t-small); text-decoration: none; }
 :is(#cardBody, #eCardBody, #sCardBody, #dCardBody) .ch-links a:hover { text-decoration: underline; }
@@ -948,7 +975,7 @@ h1 .arw { color: var(--gold-ink); }
 .pop-info { width: min(480px, calc(100vw - 32px)); }
 .pop-head { position: sticky; top: -6px; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding-top: 6px; background: var(--field); }
 .pop-head h3 { margin: 0; font-size: var(--t-micro); font-weight: 500; color: var(--ink3); text-transform: uppercase; letter-spacing: 0.12em; }
-.pop h4 { margin: 14px 0 8px; font-size: var(--t-micro); font-weight: 500; color: var(--ink3); text-transform: uppercase; letter-spacing: 0.1em; }
+.pop h4, .inst > h4 { margin: 14px 0 8px; font-size: var(--t-micro); font-weight: 500; color: var(--ink3); text-transform: uppercase; letter-spacing: 0.1em; }
 .pop .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .pop .presets .btn { border-radius: var(--r-2); justify-content: flex-start; padding: 0 12px; font-size: var(--t-body); min-width: 0 !important; overflow: hidden; text-overflow: ellipsis; }
 .pop .presets .btn.on::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--gold-ink); }
@@ -1215,7 +1242,7 @@ body.zen .scene > .card { overflow: hidden; padding: 0; border: 0; }
   .card[data-sheet="full"] .grab span { background: var(--ink3); }
   .grab:focus-visible { outline: 2px solid var(--gold-ink); outline-offset: -4px; border-radius: var(--r-full); }
   .drawer { position: fixed; left: 0; right: 0; bottom: 0; height: 78vh; height: 78dvh; z-index: 40; border-radius: var(--r-3) var(--r-3) 0 0; padding-bottom: env(safe-area-inset-bottom); }
-  .tab { min-height: 40px; }
+  .tab { min-height: 40px; padding: 8px 9px 10px; }
   .dclose, .pop-x { --bh: 40px; }
   .pop { position: fixed; left: 8px !important; right: 8px !important; top: auto; bottom: 8px; width: auto; max-height: 70vh; max-height: 70dvh; z-index: 41; }
   .pop .presets .btn { --bh: 40px; }

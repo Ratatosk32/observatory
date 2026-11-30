@@ -9,7 +9,7 @@ import { PICK, guessSite } from './places.js';
 import { register as registerData, refresh as refreshData } from './datapanel.js';
 import { createLive } from './swpc.js';
 import * as CL from './clouds.js';
-import { cardHead } from './cardhead.js';
+import { cardHead, provMark } from './cardhead.js';
 import { icon } from './icons.js';
 import { floorDrawn } from './curtain.js';
 import * as AT from './atmos.js';
@@ -924,6 +924,7 @@ function selectCyclone(key, fly = true) {
   if (fly) flyTo(now.lat, now.lon, Math.max(view.k, 2.2)); else redraw();
 }
 async function pollCyclones() {
+  if (entered) cycPanel();
   if (!entered || document.hidden || !live.enabled || cycLive.ctl) return;
   if (Date.now() - cycLive.at < 15 * 60000) return;
   cycLive.ctl = new AbortController();
@@ -932,7 +933,7 @@ async function pollCyclones() {
     CYC = AT.buildCyclones(got); cycLive.ok = true;
   } catch { cycLive.ok = false; }
   cycLive.at = Date.now(); cycLive.ctl = null;
-  if (entered) { if (!st.sel) renderCard(); redraw(); }
+  if (entered) { if (!st.sel) renderCard(); cycPanel(); redraw(); }
 }
 let windShown = 0;
 function drawWinds(g) {
@@ -1128,7 +1129,7 @@ function syncTime() {
   pillText();
   if (stripS) drawStrip(stripS);
   const h = st.live ? -2 : hourOf(st.t);
-  if (h !== lastHourUi) { lastHourUi = h; regionCursor(); if (!st.sel) renderCard(); }
+  if (h !== lastHourUi) { lastHourUi = h; regionCursor(); cycPanel(); if (!st.sel) renderCard(); }
 }
 function setPlay(p) {
   if (p) stopGlide();
@@ -1369,7 +1370,7 @@ function wire() {
     else if (!document.hidden && st.wasPlaying) { st.wasPlaying = false; setPlay(true); }
   });
   new ResizeObserver(() => { if (entered) { layout(); makeBasis(); if (stripS) stripS.resize(); redraw(); } }).observe(cv);
-  K.onTheme(() => { readColors(); glCol = null; if (!entered) return; legend(); renderCard(); regionsRender(); redraw(); });
+  K.onTheme(() => { readColors(); glCol = null; if (!entered) return; legend(); renderCard(); regionsRender(); if (ozPanelS) ozPanelS.draw(ozPanelS); redraw(); });
 }
 
 function hitStorm(x, y, r) {
@@ -1685,9 +1686,10 @@ function drawCycWind(s, c) {
   if (!c || !s.w) return;
   const cc = C(), F = c.fixes.filter((f) => f.kt != null);
   if (!F.length) { text(g, 'no wind values in this track', s.w / 2, s.h / 2, { size: 11, color: cc.ink3, align: 'center' }); return; }
-  const t0 = F[0].t, t1 = Math.max(F[F.length - 1].t + 3600, Math.min(cycTime(), F[F.length - 1].t + 86400));
+  const fw = AT.cycForecastWind(c, cycTime()), P = fw ? fw.pts.filter((p) => p.t > F[F.length - 1].t) : [];
+  const t0 = F[0].t, t1 = Math.max(F[F.length - 1].t + 3600, Math.min(cycTime(), F[F.length - 1].t + 86400), P.length ? P[P.length - 1].t : 0);
   const L = 36, R = 6, T = 10, B = 18, W = s.w - L - R, H = s.h - T - B;
-  const top = Math.max(150, Math.ceil(Math.max(...F.map((f) => f.kt * AT.KT_KMH)) / 50) * 50);
+  const top = Math.max(150, Math.ceil(Math.max(...F.map((f) => f.kt * AT.KT_KMH), ...P.map((p) => p.kt * AT.KT_KMH)) / 50) * 50);
   const x = (t) => L + (t - t0) / Math.max(1, t1 - t0) * W, y = (v) => T + H - v / top * H;
   g.strokeStyle = cc.grid; g.lineWidth = 1; g.beginPath(); g.moveTo(L, y(0) + 0.5); g.lineTo(L + W, y(0) + 0.5); g.stroke();
   g.setLineDash([2, 3]); g.strokeStyle = cc.ink3;
@@ -1710,6 +1712,10 @@ function drawCycWind(s, c) {
     g.strokeStyle = AT.catRank(F[i].cat) >= 4 ? cc.accent : cc.ink;
     g.beginPath(); g.moveTo(x(F[i - 1].t), y(F[i - 1].kt * AT.KT_KMH)); g.lineTo(x(F[i].t), y(F[i].kt * AT.KT_KMH)); g.stroke();
   }
+  g.setLineDash([4, 3]);
+  let pv = F[F.length - 1];
+  for (const q of P) { g.strokeStyle = AT.catRank(q.cat) >= 4 ? cc.accent : cc.ink2; g.beginPath(); g.moveTo(x(pv.t), y(pv.kt * AT.KT_KMH)); g.lineTo(x(q.t), y(q.kt * AT.KT_KMH)); g.stroke(); pv = q; }
+  g.setLineDash([]);
   for (const f of F) { g.fillStyle = AT.catRank(f.cat) >= 4 ? cc.accent : cc.ink; g.beginPath(); g.arc(x(f.t), y(f.kt * AT.KT_KMH), F.length > 40 ? 1.2 : 1.8, 0, 6.2832); g.fill(); }
   const tc = cycTime(), xc = x(tc);
   if (xc >= L - 1 && xc <= L + W + 1) { g.strokeStyle = cc.gold; g.lineWidth = 1.5; g.beginPath(); g.moveTo(xc, T - 4); g.lineTo(xc, y(0)); g.stroke(); }
@@ -1739,7 +1745,7 @@ function cardCyclone(key) {
   const by = (v.src && v.src.by) || (c.peakSrc && c.peakSrc.by) || c.avg.by;
   const agencyLink = by === 'NHC' ? { label: 'NHC advisories', href: 'https://www.nhc.noaa.gov/' } : by === 'JTWC' ? { label: 'JTWC warnings', href: 'https://www.metoc.navy.mil/jtwc/jtwc.html' } : { label: 'GDACS event', href: 'https://www.gdacs.org/' };
   const conv = c.fixes.some((f) => f.src && f.src.how === 'converted') || (c.peakSrc && c.peakSrc.how === 'converted');
-  const srcTrack = c.src === 'ibtracs' ? 'best track from IBTrACS ACTIVE (provisional), 6-hourly' : 'track from GDACS';
+  const srcTrack = c.src === 'ibtracs' ? 'best track from IBTrACS ACTIVE (provisional), 6-hourly' : c.src === 'nhc' ? 'best track from NHC, 6-hourly' : 'track from GDACS';
   const head = cardHead({
     name: c.name, kind: 'Cyclone', sw: 'var(--ink)', cls: esc(AT.BASIN[c.basin] || c.basin), note: now ? esc(cls ? `${cls}, ${kmh} km/h` : 'active') : `ended ${day(c.t1)}${c.peakCat ? `, peak ${AT.CAT_SHORT[c.peakCat]}` : ''}`,
     how: 'indirect', prov: `${srcTrack}, agency analyses · ${c.live ? `live from GDACS ${prov('live')}` : `nightly copy ${prov('nightly')}`}${fc ? ` · forecast cone ${prov('model')}` : ''}`,
@@ -1749,7 +1755,7 @@ function cardCyclone(key) {
   return `${head}
     <h4>Wind along the track</h4>
     <canvas class="ehero" id="eCyc" aria-label="Wind of ${esc(c.name)} along its track, with the map's time"></canvas>
-    <p class="cap hero-cap">1-minute sustained wind every 6 hours, on the Saffir–Simpson scale (dotted lines: category thresholds); red from category 3. Gold line: the time on the map.${fc ? ' On the globe, dashed: the forecast track and its cone, which holds the centre about two times in three; it says nothing about the storm’s size.' : ''}</p>
+    <p class="cap hero-cap">1-minute sustained wind every 6 hours, on the Saffir–Simpson scale (dotted lines: category thresholds); red from category 3.${AT.cycForecastWind(c, t) ? ` Dashed: the official forecast wind, NHC ${prov('model')}.` : ''} Gold line: the time on the map.${fc ? ' On the globe, dashed: the forecast track and its cone, which holds the centre about two times in three; it says nothing about the storm’s size.' : ''}</p>
     <dl>${facts.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')}</dl>
     ${wn ? '<h4>Around it</h4><p class="cap">Arrows: wind 10 m above the sea measured by ASCAT on Metop-B and -C over the last 24 hours, on a 0.5° grid; blank where the satellites did not look. Longer and brighter is stronger. Above about 110 km/h (30 m/s) ASCAT reads low, and it sees nothing over land, sea ice or close to coasts. ASCAT winds: EUMETSAT OSI SAF, produced by KNMI.</p>' : ''}
     <p class="note">Every cyclone here shows a 1-minute sustained wind and its Saffir–Simpson category, so storms in all basins compare. JTWC and NHC report 1-minute winds; the regional centres report 10-minute winds, which this page converts with 1-min = 10-min ÷ ${AT.TEN_TO_ONE} (at sea; Harper, Kepert and Ginger 2010, WMO/TD-1555)${conv ? '. This storm has converted values: other common factors (0.88 to 0.95) would move them by −2% to +6%' : ''}. The agency’s own number is under each wind. Positions and winds are analyses from satellite estimates, scatterometers and, in the Atlantic, aircraft. This page is not a warning service; follow the official agency. Tropical cyclones: GDACS (European Commission JRC, UN OCHA, UNOSAT); Joint Typhoon Warning Center; NOAA National Hurricane Center; IBTrACS v04r01 (NOAA NCEI; Knapp et al. 2010).</p>
@@ -1772,6 +1778,14 @@ function drawOzSeason(s) {
   let on = false;
   S.area.forEach((v, i) => { if (v == null) { on = false; return; } if (on) g.lineTo(x(i), y(v)); else g.moveTo(x(i), y(v)); on = true; });
   g.stroke();
+  const li = S.area.reduce((b, v, i) => (v != null ? i : b), -1);
+  const ti = (cycTime() - S.start) / 86400, xt = x(ti);
+  if (ti >= 0 && ti <= n - 1) { g.strokeStyle = cc.gold; g.lineWidth = 1.5; g.beginPath(); g.moveTo(xt, T - 4); g.lineTo(xt, y(0)); g.stroke(); }
+  if (li >= 0) {
+    const lx = x(li), ly = y(S.area[li]), d = dOf(S.start + li * 86400), right = lx > L + W - 90;
+    g.fillStyle = tokens.ozone; g.beginPath(); g.arc(lx, ly, 3, 0, 6.2832); g.fill();
+    text(g, `${S.area[li].toFixed(1)} · ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`, right ? lx - 6 : lx + 6, ly - 6, { size: 10.5, weight: 600, color: tokens.ozone, align: right ? 'right' : 'left', halo: true });
+  }
   text(g, `${top}`, L - 4, y(top) + 4, { size: 10.5, color: cc.ink3, align: 'right' });
   text(g, '0', L - 4, y(0) + 3, { size: 10.5, color: cc.ink3, align: 'right' });
   text(g, 'million km²', L + 4, T + 9, { size: 10.5, color: cc.ink3 });
@@ -1792,7 +1806,7 @@ function cardOzone() {
     ladder: '<b>15–35 km</b> above the ground · the ozone layer; most of the column, and nearly all the loss, sits at about 15–25 km. The satellite measures the whole column, so the height is typical.',
   });
   return `${head}
-    ${AT.OZ_SEASON() ? `<h4>This season, NASA Ozone Watch</h4><canvas class="ehero" id="eOzSeason" aria-label="Area of the ozone hole since 1 August, with the 1979 to last year range"></canvas><p class="cap hero-cap">Line: the hole’s area each day from NASA Ozone Watch (OMPS, OMI and TOMS). Band: the middle 80% of the years since 1979; dashed: their mean. A different instrument from the TROPOMI map above, so the two are not mixed.</p>` : ''}
+    ${AT.OZ_SEASON() ? `<h4>This season, NASA Ozone Watch</h4><canvas class="ehero" id="eOzSeason" aria-label="Area of the ozone hole since 1 August, with the 1979 to last year range"></canvas><p class="cap hero-cap">Line: the hole’s area each day from NASA Ozone Watch (OMPS, OMI and TOMS). Band: the middle 80% of the years since 1979; dashed: their mean. Dot: the newest day; gold line: the time on the map. A different instrument from the TROPOMI map above, so the two are not mixed.</p>` : ''}
     <dl>${facts.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')}</dl>
     <p class="cap">${O.hole ? `On the south cap: the area where the total ozone column is under 220 DU, its edge drawn stronger, and the lowest value.` : 'The hole opens in August and September and closes in November or December; this day no area was under 220 DU.'} DU, the Dobson unit: the whole ozone column squeezed to sea-level pressure; 300 DU is a layer 3 mm thick.</p>
     <p class="note">A UV instrument needs sunlight, so there is no ozone data in polar night (June and July south of about 70° S). The fast near-real-time product differs from the final one by about 1%. ${esc(O.credit)}.</p>
@@ -2195,6 +2209,85 @@ function regionCursor() {
   document.querySelectorAll('#eRegions line.cur').forEach((l) => { l.setAttribute('x1', x); l.setAttribute('x2', x); });
 }
 
+const CYC_RECENT = 7 * 86400, STRIP_W = 120, STRIP_H = 24;
+let cycPanelSig = '', ozPanelS = null, ozPanelDay = -1;
+function windStrip(c, t, fw, top) {
+  const F = c.fixes.filter((f) => f.kt != null);
+  if (!F.length) return '<span class="wstrip none">no 6-hourly winds</span>';
+  const last = F[F.length - 1], P = fw ? fw.pts.filter((p) => p.t > last.t) : [];
+  const t0 = F[0].t, t1 = Math.max(last.t, P.length ? P[P.length - 1].t : 0, t0 + 6 * 3600);
+  const x = (v) => (1.5 + (v - t0) / (t1 - t0) * (STRIP_W - 3)).toFixed(1), y = (kt) => (STRIP_H - 1.5 - Math.min(kt, top) / top * (STRIP_H - 4)).toFixed(1);
+  const hot = (cat) => (AT.catRank(cat) >= 4 ? 'hot' : '');
+  const out = [64, 96].map((kt) => `<line class="th" x1="0" x2="${STRIP_W}" y1="${y(kt)}" y2="${y(kt)}"/>`);
+  for (let i = 1; i < F.length; i++) out.push(`<path class="${hot(F[i].cat)}" d="M${x(F[i - 1].t)} ${y(F[i - 1].kt)}L${x(F[i].t)} ${y(F[i].kt)}"/>`);
+  let prev = last;
+  for (const q of P) { out.push(`<path class="fc ${hot(q.cat)}" d="M${x(prev.t)} ${y(prev.kt)}L${x(q.t)} ${y(q.kt)}"/>`); prev = q; }
+  const pk = F.reduce((b, f) => (f.kt > b.kt ? f : b), F[0]);
+  out.push(`<circle class="${hot(pk.cat)}" cx="${x(pk.t)}" cy="${y(pk.kt)}" r="2"/>`);
+  if (t >= t0 && t <= t1) out.push(`<line class="cur" x1="${x(t)}" x2="${x(t)}" y1="0" y2="${STRIP_H}"/>`);
+  return `<svg class="wstrip" viewBox="0 0 ${STRIP_W} ${STRIP_H}" width="${STRIP_W}" height="${STRIP_H}" aria-hidden="true">${out.join('')}</svg>`;
+}
+function cycRowHtml(c, now, t, top) {
+  const day = (v) => { const d = dOf(v); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
+  const fw = now ? AT.cycForecastWind(c, t) : null, fc = now ? AT.cycForecast(c, t) : null;
+  const cls = now ? (now.cat ? `${AT.CAT_SHORT[now.cat]}, ${Math.round(now.kt * AT.KT_KMH)} km/h` : AT.CLASS_WORD[(c.g && c.g.cls) || ''] || 'active') : '';
+  const peak = c.peakCat ? `peak ${AT.CAT_SHORT[c.peakCat]}${c.peakKmh != null ? `, ${Math.round(c.peakKmh)} km/h` : ''}` : '';
+  const meta = now ? `<b>${esc(cls)}</b>${fc || fw ? ` · forecast${fw ? ` ${esc(fw.by)}` : ''} ${prov('model')}` : ''}` : `<b>ended ${day(c.t1)}</b>${peak ? ` · ${peak}` : ''}`;
+  const src = c.live ? prov('live', cycLive.at / 1000) : prov('nightly');
+  const label = `${c.name}, ${AT.BASIN[c.basin] || ''}: ${now ? cls : `ended ${day(c.t1)}${peak ? `, ${peak}` : ''}`}. Open its card.`;
+  return `<button type="button" class="ecrow${now ? '' : ' ended'}" data-cyc="${esc(c.key)}" aria-label="${esc(label)}">
+    <span class="nm"><b>${esc(c.name)}</b><small>${esc(AT.BASIN[c.basin] || c.basin || '')}</small></span>
+    ${windStrip(c, t, fw, top)}
+    <span class="pk"><span class="hw" title="indirect: agency best track">${provMark('indirect')}</span><span>${meta} ${src}</span></span></button>`;
+}
+function cycPanelHtml(t) {
+  const D = AT.ATM.cyclones;
+  if (!D) return '<p class="note">The cyclone file did not load.</p>';
+  const alive = cycAlive(t), on = new Set(alive.map((a) => a.c));
+  const ended = CYC.filter((c) => !on.has(c) && c.t1 <= t && t - c.t1 <= CYC_RECENT);
+  const top = Math.max(160, ...[...on, ...ended].map((c) => c.peakKt || 0));
+  const rows = [...alive.map(({ c, now }) => cycRowHtml(c, now, t, top)), ...ended.map((c) => cycRowHtml(c, null, t, top))];
+  let line = '';
+  if (!alive.length) {
+    const last = CYC.filter((c) => c.t1 <= t).sort((a, b) => b.t1 - a.t1)[0], d = last ? dOf(last.t1) : null;
+    line = `<p class="eempty">No tropical cyclone is active ${st.live ? 'anywhere right now' : 'at the map’s time'}.${last && !ended.length ? ` Last: <button class="link" type="button" data-cyc="${esc(last.key)}">${esc(last.name)}</button>, ${esc(AT.BASIN[last.basin] || '')}, to ${d.getUTCDate()} ${MON[d.getUTCMonth()]}.` : ended.length ? ' Ended in the last 7 days:' : ''}</p>`;
+  }
+  return `${line}${rows.length ? `<div class="ecycs">${rows.join('')}</div>` : ''}`;
+}
+function ozPanelHtml() {
+  const S = AT.OZ_SEASON(), O = AT.OZ;
+  const li = S ? S.area.reduce((b, v, i) => (v != null ? i : b), -1) : -1;
+  const tro = O ? `The south cap’s map is TROPOMI: ${O.hole ? `${O.area.toFixed(1)} million km² under 220 DU` : 'no area under 220 DU'} on ${OZ_DAY} ${prov('nightly')}. The two instruments are never joined into one line.` : '';
+  if (li < 0) return `<p class="eempty">${O && O.hole ? `The ozone hole covers ${O.area.toFixed(1)} million km² on ${OZ_DAY}.` : 'No ozone hole now; it opens in August–September and closes in November–December.'}</p>${tro ? `<p class="cap">${tro}</p>` : ''}`;
+  const d = dOf(S.start + li * 86400), v = S.area[li], lo = S.p10[li], hi = S.p90[li], mu = S.mean[li];
+  const yrs = `1979–${d.getUTCFullYear() - 1}`;
+  const vs = hi != null && v > hi ? `larger than in 9 of 10 years of ${yrs}` : lo != null && v < lo ? `smaller than in 9 of 10 years of ${yrs}` : mu != null ? `${v >= mu ? 'above' : 'below'} the ${yrs} mean of ${mu.toFixed(1)}, inside the middle 80% of years` : '';
+  return `<button type="button" class="eozrow" data-ozone aria-label="Ozone hole: ${v.toFixed(1)} million square km on ${d.getUTCDate()} ${MON[d.getUTCMonth()]}. Open its card.">
+    <span class="oz-t"><span class="hw" title="measured">${provMark('measured')}</span><span><b>${v.toFixed(1)} million km²</b> on ${d.getUTCDate()} ${MON[d.getUTCMonth()]}${vs ? `, ${vs}` : ''} ${prov('nightly')}</span></span>
+    <canvas id="eOzPanel" aria-hidden="true"></canvas></button>
+    <p class="cap">Line: the hole’s area each day since 1 August, NASA Ozone Watch (OMPS), a few days behind. Band: the middle 80% of the years since 1979; dashed: their mean. ${tro}</p>`;
+}
+function cycPanel(force = false) {
+  const el = $('#eCycPanel');
+  if (!el) return;
+  const t = cycTime(), sig = `${Math.floor(t / 3600)}|${st.live}|${CYC.map((c) => `${c.key}${c.t1}${c.live ? 1 : 0}`).join()}`;
+  if (force || sig !== cycPanelSig) {
+    cycPanelSig = sig;
+    el.innerHTML = cycPanelHtml(t);
+    el.querySelectorAll('[data-cyc]').forEach((b) => b.addEventListener('click', () => selectCyclone(b.dataset.cyc)));
+  }
+  const oz = $('#eOzBlock');
+  if (oz && (force || !oz.childElementCount)) {
+    oz.innerHTML = ozPanelHtml();
+    const b = oz.querySelector('[data-ozone]');
+    if (b) b.addEventListener('click', openOzone);
+    const cv = oz.querySelector('#eOzPanel');
+    ozPanelS = cv ? K.setupCanvas(cv, (x) => drawOzSeason(x)) : null;
+  }
+  const dd = Math.floor(t / 86400);
+  if (ozPanelS && dd !== ozPanelDay) { ozPanelDay = dd; ozPanelS.draw(ozPanelS); }
+}
+
 function flaresM() { return (SW.flares || []).filter((f) => /^[MX]/.test(f[1] || '')).sort((a, b) => (b[2] || 0) - (a[2] || 0)); }
 function stormComing() {
   const fc = (live.st.kpf.data || SW.kpForecast || []).filter((r) => r[0] > nowS() && r[0] < nowS() + 3 * 86400);
@@ -2302,6 +2395,7 @@ function buildDom() {
       <p class="note" id="eLiveNote" hidden>Live data from NOAA did not load; showing the nightly copy to ${hhmm(T1)}.</p>
       <canvas id="eStrip" aria-label="Space weather over the last day: solar wind, density, magnetic field, Kp, X-rays and aurora power. Click or drag to move in time."></canvas>` },
       { label: 'Regions', cls: 'e-reg', html: '<h3 id="h-ereg">Where is it storming?</h3><p class="cap">Flashes per region over the 24 hours, square-root bar length. Hatched: nobody shares open lightning data there. Click a region to fly to it.</p><div class="eregions" id="eRegions"></div>' },
+      { label: 'Cyclones and ozone', cls: 'e-cyc', html: '<h3 id="h-ecyc">Where are the big storms, and the hole?</h3><p class="cap">Tropical cyclones: the 1-minute sustained wind every 6 hours on one scale for all basins, dotted at categories 1 and 3, red from category 3; solid: the track so far, dashed: the official forecast where it gives winds. Gold line: the time on the map. Click a row to fly to the storm, or the chart to open the ozone hole.</p><h4>Cyclones</h4><div id="eCycPanel"></div><h4>Ozone hole</h4><div id="eOzBlock"></div><p class="note">Marks: open chevron, indirect (agency analyses); filled, measured; <span class="prov model">◆</span> model or forecast; <span class="prov nightly"></span> nightly copy; <span class="prov live"></span> live. Sources: JTWC, NHC and the regional centres via GDACS (European Commission JRC, UN OCHA, UNOSAT); IBTrACS v04r01 ACTIVE (NOAA NCEI); NASA Ozone Watch (Goddard Space Flight Center); Copernicus Sentinel-5P TROPOMI. Not a warning service: follow the official agency.</p>' },
     ],
     card: { id: 'eCard', hid: 'h-ecard', body: 'eCardBody', title: 'Lightning and space weather' },
   });
@@ -2340,6 +2434,7 @@ async function build() {
   presets();
   legend();
   regionsRender();
+  cycPanel(true);
   built = true;
 }
 function toggleWhy() { whyEl.hidden = !whyEl.hidden; }

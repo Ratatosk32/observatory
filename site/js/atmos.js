@@ -154,15 +154,40 @@ function fromGdacs(g) {
   return { adv, cur, past: chain(past), fc, cls: (fut[0] || past[past.length - 1] || {}).cls || null, cone: Array.isArray(g.cone) && g.cone.length > 3 ? g.cone.map(([lo, la]) => [la, lo]) : null, source: g.source, maxKmh: g.maxWindKmh, peak1, peakSrc: ws ? { by: agencyName(ws.agency), min: ws.avgMin, kt: ws.kt, how: ws.how } : g.maxWindKmh ? { by: g.source || 'GDACS', min: oneMin ? 1 : 10, kt: Math.round(g.maxWindKmh / KMH), how: oneMin ? 'reported' : 'converted' } : null, current: g.current === true || g.current === 'true', id: g.gdacsId, episode: g.episode };
 }
 
+const TZ_H = { AST: -4, EDT: -4, EST: -5, CDT: -5, CST: -6, MDT: -6, MST: -7, PDT: -7, PST: -8, HDT: -9, HST: -10, UTC: 0, GMT: 0 };
+function nhcTime(s) {
+  const m = /^(\d{4})-(\d\d)-(\d\d) (\d{1,2}):(\d\d) (AM|PM) \w+ ([A-Z]{3})$/.exec(String(s || '').trim());
+  if (!m || !(m[7] in TZ_H)) return null;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], (+m[4] % 12) + (m[6] === 'PM' ? 12 : 0) - TZ_H[m[7]], +m[5]) / 1000;
+}
+function forecastWinds(f) {
+  const P = (f && Array.isArray(f.points) ? f.points : []).filter((p) => Number.isFinite(p.tau) && Number.isFinite(p.wind1minKt));
+  const p0 = P[0], base = p0 ? nhcTime(p0.valid) : null;
+  if (base == null || P.length < 2) return null;
+  const pts = P.map((p) => ({ t: base + (p.tau - p0.tau) * 3600, kt: p.wind1minKt, cat: p.category || catOf(p.wind1minKt) }));
+  pts.base = base;
+  return pts;
+}
+
+export function cycForecastWind(c, t) {
+  const F = c && c.fcWind;
+  if (!F) return null;
+  if (!(c.g && c.g.current && c.live) && (t < F.base - 3600 || t > F.base + 12 * 3600)) return null;
+  return F;
+}
+
+function fixesOf(track, basin) {
+  return (track || []).map(([t, lat, lon, kt, hpa, nat, w1, cat, ag, mins, akt, how]) => {
+    const k = Number.isFinite(kt) ? kt : null, m = Number.isFinite(mins) ? mins : 1;
+    const one = Number.isFinite(w1) ? w1 : toOneMin(k, m);
+    return { t: tOf(t), lat, lon, kt: one, hpa: Number.isFinite(hpa) ? hpa : null, nat, cat: cat || catOf(one), src: k == null ? null : { by: agencyName(ag, basin), min: m, kt: Number.isFinite(akt) ? akt : k, how: how || (m === 1 ? 'reported' : 'converted') } };
+  }).filter((f) => Number.isFinite(f.t));
+}
+
 export function buildCyclones(liveGd) {
   const D = ATM.cyclones || {}, out = new Map();
   for (const r of D.recent || []) {
-    const basin = r.basin;
-    const fixes = (r.track || []).map(([t, lat, lon, kt, hpa, nat, w1, cat, ag, mins, akt, how]) => {
-      const k = Number.isFinite(kt) ? kt : null, m = Number.isFinite(mins) ? mins : 1;
-      const one = Number.isFinite(w1) ? w1 : toOneMin(k, m);
-      return { t: tOf(t), lat, lon, kt: one, hpa: Number.isFinite(hpa) ? hpa : null, nat, cat: cat || catOf(one), src: k == null ? null : { by: agencyName(ag, basin), min: m, kt: Number.isFinite(akt) ? akt : k, how: how || (m === 1 ? 'reported' : 'converted') } };
-    }).filter((f) => Number.isFinite(f.t));
+    const basin = r.basin, fixes = fixesOf(r.track, basin);
     if (!fixes.length) continue;
     out.set(keyOf(r.name), { key: keyOf(r.name), name: nameOf(r.name), basin: basin || basinAt(fixes[0].lat, fixes[0].lon), fixes, peakKt: Number.isFinite(r.wind1minPeakKt) ? r.wind1minPeakKt : null, src: 'ibtracs', g: null, official: r.official || null });
   }
@@ -180,6 +205,14 @@ export function buildCyclones(liveGd) {
     }
     if (!c.g || g.adv >= c.g.adv) c.g = g;
     if (raw.live) c.live = true;
+  }
+  for (const e of D.example || []) {
+    const c = e && e.active ? out.get(keyOf(e.name)) : null;
+    if (!c) continue;
+    const bt = c.fixes.some((f) => f.kt != null) ? null : fixesOf(e.track, c.basin);
+    if (bt && bt.length) { c.fixes = bt; c.src = 'nhc'; }
+    const w = forecastWinds(e.forecast);
+    if (w) c.fcWind = { pts: w, base: w.base, by: 'NHC', issued: e.forecast.issued || '' };
   }
   for (const c of out.values()) {
     const lastT = c.fixes[c.fixes.length - 1].t;

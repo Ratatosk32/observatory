@@ -177,6 +177,7 @@ export function slideTab(tabs) {
   const on = tabs.querySelector('[aria-selected="true"]');
   if (!line || !on) return;
   const x = on.offsetLeft, w = on.offsetWidth;
+  if (x < tabs.scrollLeft || x + w > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = x + w > tabs.clientWidth ? x + w - tabs.clientWidth : 0;
   const prev = line.dataset.at ? line.dataset.at.split('|').map(Number) : null;
   line.dataset.at = `${x}|${w}`;
   Object.assign(line.style, { width: `${w}px`, transform: `translateX(${x}px)`, opacity: '1' });
