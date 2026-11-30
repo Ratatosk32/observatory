@@ -79,8 +79,33 @@ document.addEventListener('keydown', (e) => {
 
 initTheme();
 initFullscreen();
-const registerWorker = () => { navigator.serviceWorker.register('sw.js').catch(() => {}); };
-if ('serviceWorker' in navigator && window.isSecureContext) { if (document.readyState === 'complete') registerWorker(); else addEventListener('load', registerWorker, { once: true }); }
+const BUILD = new URL(import.meta.url).searchParams.get('v');
+let newBuild = false;
+const registerWorker = () => {
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+};
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  const hadWorker = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadWorker) newBuild = true; });
+  if (document.readyState === 'complete') registerWorker(); else addEventListener('load', registerWorker, { once: true });
+}
+async function deployedBuild() {
+  try {
+    const page = await (await fetch('./', { cache: 'no-store' })).text();
+    return (/main\.js\?v=([a-f0-9]+)/.exec(page) || [])[1] || null;
+  } catch { return null; }
+}
+async function reloadIfNewBuild(m) {
+  if (!BUILD) return false;
+  const live = await deployedBuild();
+  if (!live || live === BUILD) return false;
+  const key = `lookup-reloaded-${live}`;
+  try { if (sessionStorage.getItem(key)) return false; sessionStorage.setItem(key, '1'); } catch { return false; }
+  reloadFloor(m);
+  return true;
+}
 
 const params = new URLSearchParams(location.search);
 let mode = null;
@@ -124,7 +149,10 @@ function enterFloor(m, mod, obj) {
   if (scene) { scene.classList.remove('skel'); scene.querySelector('.floor-error')?.remove(); }
   let entering;
   try { entering = mod.api.enter(obj); } catch (e) { entering = Promise.reject(e); }
-  Promise.resolve(entering).catch((e) => { if (mode === m) failCard(m, e, () => enterFloor(m, mod, obj)); });
+  Promise.resolve(entering).catch(async (e) => {
+    if (mode !== m || await reloadIfNewBuild(m)) return;
+    failCard(m, e, () => enterFloor(m, mod, obj));
+  });
 }
 
 const SUBS = {
@@ -148,6 +176,7 @@ async function leaveMode(m) {
 }
 async function setMode(m, opts = {}) {
   if (m === mode && !opts.force) return;
+  if (newBuild && !modules[m]) { reloadFloor(m); return; }
   const prev = mode;
   floorTransition(prev, m);
   mode = m;
@@ -175,6 +204,7 @@ async function setMode(m, opts = {}) {
     }
     modeReady(m);
   } catch (e) {
+    if (await reloadIfNewBuild(m)) return;
     failCard(m, e, () => reloadFloor(m));
   }
 }
