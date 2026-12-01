@@ -168,10 +168,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$(date -u +%u)" != 1 ]; then
-            echo "snapshots wait as artifacts; they are packed on Mondays or by a manual run"
+          git init -q archive
+          cd archive
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth 1 origin archive; then
+            git checkout -q -b archive FETCH_HEAD
+            last=$(git log -1 --format=%cd --date=format-local:%G-W%V)
+          else
+            git checkout -q --orphan archive
+            last=none
+          fi
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$last" = "$(date -u +%G-W%V)" ]; then
+            echo "already packed this week ($last); snapshots wait as artifacts until next week or a manual run"
             exit 0
           fi
+          cd ..
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100"             --jq '.artifacts[] | select(.expired == false and (.name | startswith("archive-"))) | "\(.created_at) \(.id)"' | sort > waiting.txt
           if [ ! -s waiting.txt ]; then
             echo "no snapshots waiting"
@@ -182,16 +195,7 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > snap.zip
             unzip -o -q snap.zip -d "got/$(echo "$created" | tr -d ':-')-$id"
           done < waiting.txt
-          git init -q archive
           cd archive
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if git fetch -q --depth 1 origin archive; then
-            git checkout -q -b archive FETCH_HEAD
-          else
-            git checkout -q --orphan archive
-          fi
           cp ../src/scripts/archive-readme.md README.md
           python -I ../src/scripts/archive_week.py flush --branch . --incoming ../got --message "$RUNNER_TEMP/message.txt"
           git add -A
