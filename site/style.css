@@ -1586,3 +1586,11 @@ body.zen .ltools > *, .drawer-open > .map-wrap > .ltools > * { pointer-events: n
   .sc-stage > .e-wrap:has(> .ecloud:not([hidden])) .lzoom { bottom: calc(var(--ecloud-h, 0px) + 14px); }
 }
 @media (max-width: 379.98px) { .hud .hb-view > svg.ic:first-child { display: none; } }
+@media (max-width: 699.98px) {
+  .lad-track { display: none; }
+  .lad-group .btn.tile[aria-checked="true"] { display: grid; grid-template-columns: auto minmax(0, auto); grid-template-rows: 18px 14px; align-content: center; justify-content: center; column-gap: 9px; row-gap: 0; }
+  .lad-group .btn.tile[aria-checked="true"] .box { grid-row: 1 / 3; align-self: center; }
+  .lad-group .btn.tile[aria-checked="true"] .lw { grid-column: 2; line-height: 18px; text-align: left; }
+  .lad-group .btn.tile[aria-checked="true"] .lr { display: block; grid-column: 2; overflow: hidden; font-size: var(--t-micro); font-weight: 400; line-height: 14px; color: var(--ink2); white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+  .sc-stage > .credit span { white-space: nowrap; }
+}

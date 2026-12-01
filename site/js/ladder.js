@@ -405,7 +405,7 @@ export function initLadder({ onPick }) {
     const [v, m] = readoutText(S.info);
     if (readV.textContent !== v) readV.textContent = v;
     if (readM.textContent !== m) readM.textContent = m;
-    const line = `${v.replace('\n', ' ')} ${m}`;
+    const flat = v.replace('\n', ' '), line = S.info.approx ? flat : `${flat} ${m}`;
     tabRead.forEach((el) => { if (el && el.textContent !== line) el.textContent = line; });
     if (rail && rail.label) rail.label(S.u, v.replace('\n', ' '), m);
   }

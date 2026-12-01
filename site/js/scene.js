@@ -392,16 +392,19 @@ export function wireScene(m, root) {
     tab.querySelector('.hb-t').textContent = t;
     tab.setAttribute('aria-label', `Show the card: ${t}`); tab.title = 'Show the card';
   };
-  const fold = (v, keep = true) => {
-    setCollapsed(card, v);
-    tab.hidden = !v;
-    if (v) tabName();
+  const fold = (v, keep = true, move = false) => {
+    const apply = () => { setCollapsed(card, v); tab.hidden = !v; if (v) tabName(); };
+    const moving = move && !reduced && !phoneQ.matches && card.animate;
+    const out = moving && v ? play(card, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(24px)' }], { exit: true, fill: 'forwards' }) : null;
+    if (out) out.finished.then(() => { out.cancel(); apply(); if (document.activeElement === document.body || card.contains(document.activeElement)) tab.focus({ preventScroll: true }); }, apply);
+    else apply();
+    if (moving && !v) play(card, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { dur: DUR.gentle });
     if (!keep) return;
     try { if (v) localStorage.setItem(cardKey, '1'); else localStorage.removeItem(cardKey); } catch (e) { return; }
   };
   s.fold = fold;
-  ctl.querySelector('.col').addEventListener('click', () => { const v = !card.classList.contains('collapsed'); fold(v); if (v) tab.focus({ preventScroll: true }); });
-  tab.addEventListener('click', () => { fold(false); ctl.querySelector('.col').focus({ preventScroll: true }); });
+  ctl.querySelector('.col').addEventListener('click', () => { const v = !card.classList.contains('collapsed'); fold(v, true, true); if (v && (reduced || phoneQ.matches)) tab.focus({ preventScroll: true }); });
+  tab.addEventListener('click', () => { fold(false, true, true); ctl.querySelector('.col').focus({ preventScroll: true }); });
   new MutationObserver(() => { if (!tab.hidden) tabName(); }).observe(card.querySelector('[aria-live]'), { childList: true });
   fold(stored, false);
   s.sheet = makeSheet(s, card);
