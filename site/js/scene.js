@@ -474,7 +474,7 @@ function wireLayerBar(m, s) {
   new ResizeObserver(fit).observe(wrap);
   phoneQ.addEventListener('change', () => { setOpen(false); fit(); });
   onModeReady((mm) => {
-    if (mm !== m || phoneQ.matches) return;
+    if (mm !== m || phoneQ.matches || innerHeight <= 520) return;
     let seen = true;
     try { seen = localStorage.getItem(seenKey) === '1'; localStorage.setItem(seenKey, '1'); } catch (e) { seen = true; }
     if (seen) return;

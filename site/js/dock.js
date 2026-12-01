@@ -106,6 +106,8 @@ function sync(d, force = false) {
   if (d.spd.textContent !== sl) {
     d.spd.textContent = sl;
     d.spd.setAttribute('aria-label', `Playback speed ${sl}. Click for ${speedIdx(d) === o.speeds.length - 1 ? 'the slowest' : 'faster'}.`);
+    const nx = o.speeds[(speedIdx(d) + 1) % o.speeds.length];
+    d.spd.title = `Playback speed. Click for ${Array.isArray(nx) ? nx[1] : nx}; [ and ] step it`;
   }
   if (d.live) {
     const on = !!o.live.on();

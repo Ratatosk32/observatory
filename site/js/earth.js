@@ -194,7 +194,7 @@ const LIMB = 1.035, CAP_GAP = 12, CAP_K = 1.045;
 const capReach = (c, r) => (Math.hypot(box.cx - c[0], box.cy - c[1]) - r - CAP_GAP) / (LIMB * box.R);
 function toolStrip() {
   const el = $('#earthRoot .ltools');
-  return el && !phoneQ.matches && el.offsetHeight ? [52, el.offsetTop + el.offsetHeight] : [0, 0];
+  return el && !phoneQ.matches && el.offsetHeight ? [el.offsetWidth + 10, el.offsetTop + el.offsetHeight] : [0, 0];
 }
 let built = false, entered = false, G = null, glFail = '', imgs = null, ov = null, stripS = null, pill = null, whyEl = null;
 let wrapAt = 0, wrapAlpha = 1, raf = 0, lastTs = 0, glDirty = true, lastSunPx = null;
@@ -263,7 +263,7 @@ function layout() {
     box.capN = [8 + box.capR, h / 2]; box.capS = [aw - 8 - box.capR, h / 2];
   } else {
     const band = (R) => (phoneQ.matches && h > 2 * R + 60 ? HUD_BAND : 0);
-    const caps = (r) => [[r + 2, h - r - 2], [w - r - 2 - (h - 2 * r - 2 < strip[1] + 8 ? strip[0] : 0), h - r - 2]];
+    const caps = (r) => [[r + 2, h - r - 2], [w - r - 2 - (h - 2 * r - 20 < strip[1] + 8 ? strip[0] : 0), h - r - 2]];
     const fits = (r) => caps(r).every((c) => capReach(c, r) >= CAP_K);
     let r = 0.105 * w;
     box.R = Math.min(0.42 * w, 0.46 * h); box.cx = w / 2; box.cy = box.R + 6 + band(box.R);
