@@ -453,7 +453,7 @@ function wireLayerBar(m, s) {
   };
   const fit = () => {
     const fams = rows.filter((r) => r.classList.contains('fam')).length, zb = tools.querySelectorAll('.lzoom:not([hidden]) .lz:not([hidden])').length;
-    const need = 46 + 46 + (rows.length - fams) * 36 + fams * 22 + bar.querySelectorAll('.lgrp').length * 9 + (zb ? zb * 34 + 16 : 0) + 24;
+    const need = 46 + 46 + (rows.length - fams) * 36 + fams * 22 + bar.querySelectorAll('.lgrp').length * 9 + bar.querySelectorAll('.lextra').length * 12 + (zb ? zb * 34 + 16 : 0) + 24;
     tools.classList.toggle('fold', !phoneQ.matches && wrap.clientHeight < need);
     bar.style.setProperty('--lmax', `${Math.max(120, wrap.clientHeight - 150)}px`);
   };
