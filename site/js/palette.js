@@ -185,7 +185,7 @@ function actions() {
     { id: 'ast:z2', label: 'Zoom to the asteroid belt', kw: 'belt zoom main', m: 'asteroids', run: floorClick('asteroids', '[data-zoom="3.9"]') },
     { id: 'ast:z3', label: 'Zoom out to Jupiter', kw: 'jupiter trojans zoom outer', m: 'asteroids', run: floorClick('asteroids', '[data-zoom="6.2"]') },
     { id: 'dm:shadow', label: 'Show the shadow (projected mass κ)', kw: 'kappa convergence mass dark matter map', m: 'dm', run: floorClick('dm', '#dShadow') },
-    { id: 'dm:amp', label: 'Amplify the bending', kw: 'lens magnify lensing slider true bending', m: 'dm', run: floorFocus('dm', '#lensbar', '#dAmp') },
+    { id: 'dm:amp', label: 'Amplify the bending', kw: 'lens magnify lensing slider true bending', m: 'dm', run: async () => { if (await onFloor('dm', () => document.querySelector('#lensbar'))) ns.dm.amplify(); } },
     { id: 'earth:clouds', label: 'Clouds from five weather satellites', kw: 'clouds satellite infrared layer weather', m: 'earth', run: floorClick('earth', '#eClouds') },
     { id: 'earth:live', label: 'Live space weather and aurora', kw: 'live now real time aurora solar wind swpc', kbd: ['L'], m: 'earth', run: floorClick('earth', '#eLive') },
   );
