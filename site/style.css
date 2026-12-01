@@ -51,6 +51,7 @@
   --c-hil: #b9a9ff;
   --c-tro: #78d3ec;
   --c-oth: #ece6d6;
+  --c-det: #f6c49c;
   --b-u: #b9a9ff;
   --b-g: #86d9ae;
   --b-r: #f28a76;
@@ -167,6 +168,7 @@
   --c-hil: #5446a8;
   --c-tro: #1f5f96;
   --c-oth: #2f3036;
+  --c-det: #8a3a14;
   --b-u: #5446a8;
   --b-g: #2c7656;
   --b-r: #c2410c;
@@ -1045,7 +1047,7 @@ h1 .arw { color: var(--gold-ink); }
 
 .pop .sky-tools { margin: 0; gap: 8px 12px; }
 .pop .sky-tools .pulsecap { flex: 1 1 100%; }
-.pop .sizebar .lbl { display: none; }
+.pop .sizebar .lbl { flex: 1 1 100%; height: auto; text-decoration: none; cursor: default; }
 .pop .sizebar .dual { flex: 1 1 100%; width: auto; }
 .pop .sizebar .sval { min-width: 0; }
 .pop .cap, .pop .about p, .pop .credits p { font-size: var(--t-small); color: var(--ink2); max-width: none; }
@@ -1065,6 +1067,11 @@ h1 .arw { color: var(--gold-ink); }
 .sc-stage > .map-wrap > .zoom .btn { min-width: var(--h-md); background-color: var(--glass); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .sc-stage > .map-wrap > .zoom.stops { bottom: 12px; right: 56px; flex-direction: row; gap: 2px; }
 .sc-stage > .map-wrap > .zoom.stops .btn { min-width: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-theme="light"] .btn.lrow.fam[aria-checked="true"] .lic { background: none; box-shadow: none; }
+.zoom.stops .zlab { padding: 0 2px 0 10px; font-size: var(--t-micro); letter-spacing: 0.04em; color: var(--ink3); }
+@media (max-width: 699.98px) { .zoom.stops .zlab { display: none; } }
+.legend button.chip[data-cls][aria-pressed="false"] { border-style: dashed; color: var(--ink3); }
+.legend button.chip[data-cls][aria-pressed="false"] .sw { opacity: 0.35; }
 .e-wrap > .ecloud { position: absolute; left: 8px; top: 52px; bottom: auto; z-index: 3; max-width: min(26%, 224px); margin: 0; padding: 6px 10px; border-radius: var(--r-2); background: var(--glass); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); border: 1px solid var(--line-2); font-size: var(--t-small); line-height: 1.4; transition: opacity var(--d-travel) var(--ease-out); }
 .e-wrap > .ecloud .cred { display: block; margin-top: 2px; font-size: var(--t-micro); line-height: 1.35; }
 body.idle .e-wrap > .ecloud { opacity: 0.28; }

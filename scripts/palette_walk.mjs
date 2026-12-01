@@ -38,7 +38,7 @@ const ROWS = [
   ['Asteroid from another floor', '2026 cz10', 'obj:asteroids:2026 CZ10', `document.body.dataset.mode === 'asteroids' && window.Observatory.asteroids.state.sel && window.Observatory.asteroids.state.sel.name === '2026 CZ10'`],
   ['Asteroid presets', 'trojans', 'view:asteroids:tro', `document.querySelector('#presets [data-preset="tro"]').classList.contains('on')`],
   ['Asteroid size filter', 'size', 'ast:size', `document.activeElement && document.activeElement.id === 'dMin' && shown('#sizebar')`],
-  ['Asteroid class filter', 'hungaria', 'ast:cls:HUN', `document.querySelector('#legend-map [data-cls="HUN"]').getAttribute('aria-pressed') === 'true'`],
+  ['Asteroid family switch', 'hungarias', 'ast:cls:HUN', `document.querySelector('#asteroidsLayers [data-layer="HUN"]').getAttribute('aria-checked') !== window.__before`, `document.querySelector('#asteroidsLayers [data-layer="HUN"]').getAttribute('aria-checked')`],
   ['Asteroid zoom stops', 'jupiter', 'ast:z3', `Math.abs(window.Observatory.asteroids.state.viewR - 6.2) < 0.01`],
   ['Two-body orbits honesty (info)', 'about', 'act:about', `shown('#asteroidsInfo .honest')`],
   ['Asteroid orbits', 'orbits', 'inst:asteroids:Orbits', `shown('.el-panel')`],
