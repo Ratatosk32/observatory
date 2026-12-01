@@ -193,9 +193,9 @@ function actions() {
   const fams = legend ? [...legend.querySelectorAll('[data-g]')] : [];
   if (fams.length) for (const b of fams) { const name = b.textContent.trim().replace(/\s[\d,]+$/, ''); out.push({ id: 'stars:fam:' + b.dataset.g, label: `Show or hide ${name}`, kw: 'family filter legend toggle', m: 'stars', run: floorClick('stars', `#sLegend [data-g="${b.dataset.g}"]`, true) }); }
   else out.push({ id: 'stars:fams', label: 'Filter the stars by family', kw: 'family filter legend pulsating explosions black holes', m: 'stars', run: floorFocus('stars', '#sLegend', '#sLegend [data-g]') });
-  const cls = [...document.querySelectorAll('#legend-map [data-cls]')];
-  if (cls.length) for (const b of cls) { const name = b.textContent.trim().replace(/\s[\d,]+$/, ''); out.push({ id: 'ast:cls:' + b.dataset.cls, label: `Only ${name} asteroids`, kw: 'orbit class filter legend', m: 'asteroids', run: floorClick('asteroids', `#legend-map [data-cls="${b.dataset.cls}"]`, true) }); }
-  else out.push({ id: 'ast:classes', label: 'Filter the asteroids by orbit class', kw: 'orbit class filter legend neo hungaria hilda trojan', m: 'asteroids', run: floorFocus('asteroids', '#legend-map', '#legend-map [data-cls]') });
+  const cls = [...document.querySelectorAll('#asteroidsLayers .lrow.fam')];
+  if (cls.length) for (const b of cls) { const name = b.querySelector('b').textContent.trim(); out.push({ id: 'ast:cls:' + b.dataset.layer, label: `Show or hide asteroids: ${name}`, kw: 'orbit class family filter layer toggle', m: 'asteroids', run: floorClick('asteroids', `#asteroidsLayers [data-layer="${b.dataset.layer}"]`) }); }
+  else out.push({ id: 'ast:classes', label: 'Filter the asteroids by orbit family', kw: 'orbit class family filter layers neo hungaria hilda trojan', m: 'asteroids', run: floorClick('asteroids', '#asteroidsLayers .lhead') });
   const regions = [...document.querySelectorAll('#eRegions [data-region]')].map((b) => [b.dataset.region, (b.querySelector('.nm') || b).textContent.trim()]);
   for (const [id, name] of regions.length ? regions : (index && index.regions) || []) out.push({ id: 'earth:reg:' + id, label: `Fly to ${name}`, kw: 'region lightning flashes', m: 'earth', run: floorClick('earth', `#eRegions [data-region="${id}"]`) });
   if (ns.story && ns.story.chapter && ns.story.chapter !== 'free') out.push({ id: 'stars:free', label: 'Leave the story (free sky)', kw: 'exit story free sky', m: 'stars', run: () => ns.story.exitStory() });

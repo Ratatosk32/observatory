@@ -7,22 +7,26 @@ import * as MET from './meteors.js';
 import { createSync } from './sync.js';
 import { register as registerData, refresh as refreshData, fmtBytes } from './datapanel.js';
 import * as SC from './showcase.js';
-import { sceneHtml, wireScene, openInstrument } from './scene.js';
+import { sceneHtml, wireScene, openInstrument, layerBar } from './scene.js';
 import { dockHtml, makeDock, fmtSpeed, dataLoop, LOOP_NOTE } from './dock.js';
 import { cardHead, provMark } from './cardhead.js';
 import { DUR, ease, tween, flightMs } from './motion.js';
 import { floorDrawn } from './curtain.js';
 
+const FAMILIES = [
+  ['MBA', 'Main belt', '--c-mba'], ['NEO', 'Near-Earth', '--c-neo'], ['MC', 'Mars-crossers', '--c-mc'], ['HUN', 'Hungarias', '--c-hun'],
+  ['CYB', 'Cybeles', '--c-cyb'], ['HIL', 'Hildas', '--c-hil'], ['TRO', 'Jupiter Trojans', '--c-tro'], ['OTH', 'Other', '--c-oth'],
+];
 function buildDom() {
   const root = $('#astRoot');
   root.innerHTML = sceneHtml('asteroids', {
     mainId: 'astMain', qid: 'h-map', stageCls: 'map-panel', pillId: 'astTools',
     question: 'Where are they, and where is Rubin looking?',
     canvas: '<canvas id="map" aria-label="Solar System map"></canvas>',
-    zoom: '<div class="zoom stops seg" role="group" aria-label="Zoom stops"><button class="btn sm" data-zoom="1.8" type="button">Inner</button><button class="btn sm" data-zoom="3.9" type="button">Belt</button><button class="btn sm" data-zoom="6.2" type="button">Jupiter</button></div>',
+    zoom: '<div class="zoom stops seg" role="group" aria-label="Zoom stops"><span class="zlab" aria-hidden="true">Zoom</span><button class="btn sm" data-zoom="1.8" type="button">Inner</button><button class="btn sm" data-zoom="3.9" type="button">Belt</button><button class="btn sm" data-zoom="6.2" type="button">Jupiter</button></div>',
     views: {
-      nav: 'presets', label: 'Guided views of the asteroids', first: 'Whole sample', legend: 'legend-map',
-      extra: [['Size', `<div class="sizebar" id="sizebar" role="group" aria-labelledby="sizeLbl">
+      nav: 'presets', label: 'Guided views of the asteroids', first: 'Whole sample',
+      extra: [['Tools', `<div class="sizebar" id="sizebar" role="group" aria-labelledby="sizeLbl">
   <span class="lbl" id="sizeLbl">Estimated diameter</span>
   <div class="dual" id="dual"><canvas id="sizeHist" aria-hidden="true"></canvas><input type="range" id="dMin" min="0" max="1000" step="1" value="0" aria-label="Minimum estimated diameter"><input type="range" id="dMax" min="0" max="1000" step="1" value="1000" aria-label="Maximum estimated diameter"></div>
   <span class="sval" id="sizeVal"></span>
@@ -35,6 +39,7 @@ function buildDom() {
     info: {
       cap: 'The Solar System from above, to scale. Bright: the most unusual asteroids; the soft haze is everyone else. Glowing: detected by Rubin within two days; the gold fan from Earth is where it looked.',
       about: '<p>Each asteroid moves on its own orbit; the fan from Earth is brighter where Rubin looked more often. The ring is the ecliptic, marked in heliocentric longitude from the vernal equinox. <span id="timenote"></span></p>',
+      key: 'astKey',
       honest: 'Orbits are two-body Sun-only ellipses fixed at each asteroid’s last detection; far outside the detection window the dots are extrapolations. Sizes are estimates from brightness and an assumed albedo.',
     },
     instruments: [
@@ -52,10 +57,20 @@ function buildDom() {
     <p class="body" id="stampBody">The template holds only noise at this spot: the asteroid was elsewhere when the template visits were taken. Subtracting it leaves the asteroid alone. It is an elongated streak rather than a round star because it moved about 3″ during the 30-second exposure, which is the signature of a nearby, fast-moving object. The alert pipeline then matches the source to a predicted position of a known object and attaches its heliocentric position and velocity, which is what every orbit on this page is built from.</p>` },
     ],
     card: { id: 'card', hid: 'h-card', body: 'cardBody', title: 'Rubin asteroids' },
+    layers: {
+      groups: [
+        { name: 'Rubin', items: [
+          { id: 'los', name: 'Rubin’s lines of sight', icon: 'sight', color: '--gold', prov: 'nightly', src: 'where the telescope pointed, ±2 days' },
+          { id: 'det', name: 'Detections', icon: 'detect', color: '--c-det', prov: 'nightly', src: 'seen by Rubin within ±2 days' },
+        ] },
+        { name: 'Orbit families', items: FAMILIES.map(([id, name, color]) => ({ id, name, color })) },
+      ],
+    },
   });
   wireScene('asteroids', root);
 }
 buildDom();
+const bar = layerBar('asteroids');
 
 const [R, SCD] = await Promise.all([loadJson('data/asteroids.json'), SC.loadShowcase()]);
 const sync = createSync(R);
@@ -279,8 +294,11 @@ const met = { on: false, k: -1, t0: 0, key: '', cv: null, drawn: 0, of: 0, list:
 const state = {
   t: Math.floor(META.tmax) + 0.5, playing: false, speed: 15, viewR: 3.9, sel: null, hover: null,
   filter: null, pfilter: null, preset: 'all', yAxis: 'e', dLo: 0, dHi: 1000,
+  los: true, det: true, fam: Object.fromEntries(CLASS_ORDER.map((c) => [c, true])),
 };
-let vis = new Uint8Array(0), nightDetF = null, nVis = 0;
+let vis = new Uint8Array(0), famVis = new Uint8Array(0), nightDetF = null, nVis = 0, nFam = 0, famSig = '';
+const famAll = () => CLASS_ORDER.every((c) => state.fam[c]);
+const famsOnly = (...cs) => { for (const c of CLASS_ORDER) state.fam[c] = !cs.length || cs.includes(c); };
 const size = { lo: -1, hi: 3 };
 const sliderToLg = (v) => size.lo + v / 1000 * (size.hi - size.lo);
 const sizeActive = () => state.dLo > 0 || state.dHi < 1000;
@@ -290,23 +308,26 @@ function sizeRange() {
   size.lo = Math.floor(lg[Math.floor(lg.length * 0.005)] * 10) / 10; size.hi = Math.ceil(lg[Math.min(lg.length - 1, Math.floor(lg.length * 0.995))] * 10) / 10;
 }
 function applyFilters() {
-  vis = new Uint8Array(N);
+  vis = new Uint8Array(N); famVis = new Uint8Array(N);
   const sz = sizeActive(), lo = state.dLo === 0 ? -Infinity : sliderToLg(state.dLo), hi = state.dHi === 1000 ? Infinity : sliderToLg(state.dHi);
-  nVis = 0;
+  nVis = 0; nFam = 0;
+  famSig = CLASS_ORDER.map((c) => +state.fam[c]).join('');
   for (let k = 0; k < N; k++) {
     const o = O[k];
-    let ok = !state.pfilter || state.pfilter(o);
+    famVis[k] = state.fam[o.cls] ? 1 : 0;
+    nFam += famVis[k];
+    let ok = famVis[k] === 1 && (!state.pfilter || state.pfilter(o));
     if (ok && sz) ok = o.lgD !== null && o.lgD >= lo - 1e-9 && o.lgD <= hi + 1e-9;
     vis[k] = ok ? 1 : 0;
     nVis += vis[k];
   }
-  const any = !!state.pfilter || sz;
+  const any = !!state.pfilter || sz || nFam < N;
   state.filter = any ? (o) => vis[o.idx] === 1 : null;
   if (any) {
     nightDetF = new Map();
     O.forEach((o) => { if (vis[o.idx]) o.det.forEach((d) => { const k = Math.floor(d[0] + MJD_OFF); nightDetF.set(k, (nightDetF.get(k) || 0) + 1); }); });
   } else nightDetF = null;
-  staticKey = '';
+  staticKey = ''; lodKey = '';
   sizeUi();
 }
 
@@ -320,18 +341,22 @@ function binBy(levelOf, nl) {
   for (let k = 0; k < N; k++) { const l = levelOf(k); if (l > 0) bins[clsIdx[k] * nl + l].push(k); }
   return bins;
 }
-const showcaseOn = () => !state.filter && state.preset === 'all';
+const showcaseOn = () => !state.pfilter && !sizeActive() && (state.preset === 'all' || state.preset === 'fam');
 function runLod(s) {
   const n0 = s.w < 600 ? (scA ? scA.top.phone : 50) : (scA ? scA.top.desktop : 100);
   const k = Math.max(1, 3.9 / state.viewR);
-  const key = [s.w, s.h, state.viewR.toFixed(3), Math.floor(state.t / 5), showAll, showcaseOn(), state.sel ? state.sel.idx : -1, state.hover ? state.hover.idx : -1, n0].join('|');
+  const key = [s.w, s.h, state.viewR.toFixed(3), Math.floor(state.t / 5), showAll, showcaseOn(), state.sel ? state.sel.idx : -1, state.hover ? state.hover.idx : -1, n0, famSig].join('|');
   if (key !== lodKey) {
     lodKey = key;
     if (!showcaseOn()) { W.tgt.fill(1); accepted = N; }
-    else accepted = SC.lodPass(W, { rank, n0, k, total: N, ok: () => true, x: posX, y: posY, wpx: s.w, hpx: s.h, forced: [state.sel ? state.sel.idx : -1, state.hover ? state.hover.idx : -1], all: showAll });
+    else accepted = SC.lodPass(W, { rank, n0, k, total: nFam, ok: (i) => famVis[i] === 1, x: posX, y: posY, wpx: s.w, hpx: s.h, forced: [state.sel ? state.sel.idx : -1, state.hover ? state.hover.idx : -1], all: showAll });
     if (lodFirst) { W.w.set(W.tgt); lodFirst = false; }
     if (pill) {
-      const [t, b, m] = SC.pillCopy({ phone: s.w < 600, all: showAll, guided: !showcaseOn(), accepted, total: N, n0, zoomed: k > 1.05 });
+      const phone = s.w < 600;
+      const [t, b, m] = !showcaseOn() || nFam === N ? SC.pillCopy({ phone, all: showAll, guided: !showcaseOn(), accepted, total: N, n0, zoomed: k > 1.05 })
+        : !nFam ? [phone ? 'No families shown' : 'Every orbit family is switched off', 'Show all families', 'back']
+          : !showAll && accepted >= nFam ? [phone ? `${fmtN(nFam)} of ${fmtN(N)}` : `Showing ${fmtN(nFam)} of ${fmtN(N)}, the families switched on`, phone ? 'All families' : 'Show all families', 'back']
+            : SC.pillCopy({ phone, all: showAll, accepted, total: nFam, n0, zoomed: k > 1.05 });
       pill.set(t, b, m);
     }
   }
@@ -357,7 +382,7 @@ function drawHaze(g, s) {
     hazeSoft = document.createElement('canvas'); hazeSoft.width = hw; hazeSoft.height = hh;
   }
   const hg = hazeSmall.getContext('2d'), cols = hazeColors();
-  const bins = binBy((k) => { const crowd = 1 - W.w[k]; return crowd <= 0.02 ? -1 : Math.min(3, Math.ceil(crowd * 3)); }, 4);
+  const bins = binBy((k) => { const crowd = 1 - W.w[k]; return crowd <= 0.02 || !famVis[k] ? -1 : Math.min(3, Math.ceil(crowd * 3)); }, 4);
   if (!bins.some((a) => a.length)) return;
   hg.clearRect(0, 0, hw, hh);
   for (let ci = 0; ci < CLASS_ORDER.length; ci++) {
@@ -442,9 +467,10 @@ function topList() {
   const out = [], lead = new Map();
   for (let q = 0; q < rank.length && out.length < 8; q++) {
     const o = O[rank[q]], b = chipsFor(o)[0] || '';
-    if ((lead.get(b) || 0) >= 2) continue;
+    if (!inFilter(o) || (lead.get(b) || 0) >= 2) continue;
     lead.set(b, (lead.get(b) || 0) + 1); out.push(o);
   }
+  for (let q = 0; q < rank.length && out.length < 8 && nFam < N; q++) { const o = O[rank[q]]; if (inFilter(o) && !out.includes(o)) out.push(o); }
   return out;
 }
 
@@ -454,13 +480,41 @@ function tipFor(o) {
 
 $('#map').dataset.lowdpr = '';
 const mapS = setupCanvas($('#map'), drawMap);
-const chromeRo = new ResizeObserver(() => { hudBox.key = ''; zoomBox.key = ''; requestAnimationFrame(() => mapS.draw(mapS)); });
-document.querySelectorAll('#astRoot .hud .hud-l, #astRoot .hud .pill-host, #astRoot .hud .hud-r, #astRoot .zoom.stops').forEach((e) => chromeRo.observe(e));
+const chromeRo = new ResizeObserver(() => { hudBox.key = ''; zoomBox.key = ''; barBox.key = ''; requestAnimationFrame(() => mapS.draw(mapS)); });
+document.querySelectorAll('#astRoot .hud .hud-l, #astRoot .hud .pill-host, #astRoot .hud .hud-r, #astRoot .zoom.stops, #astRoot .ltools .lbar').forEach((e) => chromeRo.observe(e));
 let staticLayer = null, staticKey = '';
 const planetNow = {};
 
-function mapScale(s) { return Math.min(s.w, s.h) / 2 / state.viewR * 0.94; }
 const mapCy = (s) => (s.h > s.w ? s.h - s.w / 2 : s.h / 2);
+const BAR_W = 52;
+let barBox = { key: '', size: '', r: null };
+function barRect(s) {
+  const key = `${s.w}x${s.h}`;
+  if (barBox.key === key) return barBox.r;
+  const tools = document.querySelector('#astRoot .ltools'), cr = $('#map').getBoundingClientRect();
+  if (!tools || !tools.getClientRects().length || !cr.width) { barBox = { key: cr.width ? key : '', size: key, r: null }; return null; }
+  const busy = tools.querySelector('.lbar').matches('.open, .peek');
+  if (busy && barBox.size === key && barBox.r) return barBox.r;
+  const tr = tools.getBoundingClientRect(), rows = [...tools.querySelectorAll('.lrow')], fams = rows.filter((r) => r.classList.contains('fam')).length;
+  const rest = tools.classList.contains('fold') ? 42 : 47 + (rows.length - fams) * 36 + fams * 22 + tools.querySelectorAll('.lgrp:not(.first)').length * 9;
+  barBox = { key: busy ? '' : key, size: key, r: [s.w - BAR_W, tr.top - cr.top - 4, s.w, (busy ? tr.top + rest : tr.bottom) - cr.top + 4] };
+  return barBox.r;
+}
+function mapGeo(s) {
+  const strip = barRect(s), cy = mapCy(s);
+  let D = Math.min(s.w, s.h), cx = s.w / 2;
+  if (strip) {
+    const R = D / 2, dy = cy < strip[1] ? strip[1] - cy : cy > strip[3] ? cy - strip[3] : 0;
+    const need = dy < R ? cx + Math.sqrt(R * R - dy * dy) - strip[0] : 0;
+    if (need > 0) {
+      const shift = Math.min(need, cx - R);
+      cx -= shift;
+      if (need - shift > 0.5) { D = Math.max(120, D - (need - shift)); cx = D / 2; }
+    }
+  }
+  return { cx, cy, D };
+}
+function mapScale(s) { return mapGeo(s).D / 2 / state.viewR * 0.94; }
 
 let plateLayer = null, plateKey = '', staticR = 0;
 function layerCanvas(cv, s) {
@@ -477,17 +531,18 @@ function buildPlate(s) {
   if (key === plateKey && plateLayer) return;
   plateKey = key;
   const [cv, g] = layerCanvas(plateLayer, s);
-  const cx = s.w / 2, cy = mapCy(s);
+  const { cx, cy } = mapGeo(s);
   const plateR = drawPlate(g, s, cx, cy);
   plateLabels(g, s, cx, cy, plateR, [...safe, bar]);
   plateLayer = cv;
 }
 function buildStatic(s) {
-  const key = [s.w, s.h, s.dpr, state.viewR, state.preset, state.sel ? state.sel.idx : -1, C.dark].join('|');
+  const { cx, cy, D } = mapGeo(s);
+  const key = [s.w, s.h, s.dpr, state.viewR, state.preset, state.sel ? state.sel.idx : -1, C.dark, Math.round(cx), Math.round(D)].join('|');
   if (key === staticKey && staticLayer) return;
   staticKey = key; staticR = state.viewR;
   const [cv, g] = layerCanvas(staticLayer, s);
-  const sc = mapScale(s), cx = s.w / 2, cy = mapCy(s);
+  const sc = mapScale(s);
   const members = O.filter(inFilter);
   g.lineWidth = 1;
   g.strokeStyle = C.orbit;
@@ -562,7 +617,7 @@ function scaleAnchor(s) {
   if (z && z.bottom > y0 - 26 && z.left < x1) { x1 = z.left - 14; y0 = Math.min(y0, z.bottom - 6); }
   return [x1, y0];
 }
-const scaleOf = (s, r) => Math.min(s.w, s.h) / 2 / r * 0.94;
+const scaleOf = (s, r) => mapGeo(s).D / 2 / r * 0.94;
 function scaleBox(s) {
   const [x1, y0] = scaleAnchor(s), len = zoomFx.job ? Math.max(niceAU(zoomFx.from) * scaleOf(s, zoomFx.from), niceAU(zoomFx.to) * scaleOf(s, zoomFx.to)) : niceAU(state.viewR) * scaleOf(s, state.viewR);
   return [x1 - len - 2, y0 - 22, x1 + 2, y0 + 3];
@@ -588,7 +643,7 @@ function plateFill() {
   return (a) => `rgba(${r}, ${g}, ${b}, ${a})`;
 }
 function drawPlate(g, s, cx, cy) {
-  const R = Math.min(s.w, s.h) / 2 - 6, fill = plateFill();
+  const R = mapGeo(s).D / 2 - 6, fill = plateFill();
   const gr = g.createRadialGradient(cx, cy, 0, cx, cy, R);
   gr.addColorStop(0, fill(C.dark ? 0.065 : 0.8)); gr.addColorStop(0.75, fill(C.dark ? 0.035 : 0.5)); gr.addColorStop(1, fill(C.dark ? 0.02 : 0.3));
   g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, R, 0, 6.2832); g.fill();
@@ -625,7 +680,8 @@ function plateLabels(g, s, cx, cy, R, avoid) {
   ring('270°', 270);
   const eq = '0° · vernal equinox';
   g.font = font(11);
-  if (cx + R + 10 + g.measureText(eq).width < s.w - 8) plateEq = [eq, cx + R + 10, cy + 4, 'left'];
+  const eqW = g.measureText(eq).width;
+  if (cx + R + 10 + eqW < s.w - 8 && !hits([cx + R + 8, cy - 8, cx + R + 12 + eqW, cy + 9], avoid)) plateEq = [eq, cx + R + 10, cy + 4, 'left'];
   else {
     ring('0°', 0);
     plateEq = ['0°: vernal equinox', s.w - 12, s.h - 12, 'right'];
@@ -634,7 +690,7 @@ function plateLabels(g, s, cx, cy, R, avoid) {
 let plateBoxes = [], labelBoxes = [];
 let plateEq = null;
 function fadeOutside(g, s) {
-  const cx = s.w / 2, cy = mapCy(s), R = Math.min(s.w, s.h) / 2 - 6;
+  const { cx, cy, D } = mapGeo(s), R = D / 2 - 6;
   if (Math.hypot(cx, cy) < R + 4) return;
   const gr = g.createRadialGradient(cx, cy, R + 2, cx, cy, R + 28);
   gr.addColorStop(0, 'rgba(0, 0, 0, 0)'); gr.addColorStop(1, 'rgba(0, 0, 0, 0.55)');
@@ -710,8 +766,9 @@ function hudRects(s) {
   return r;
 }
 function safeRects(s) {
-  const z = zoomRect(s), out = hudRects(s).slice();
+  const z = zoomRect(s), strip = barRect(s), out = hudRects(s).slice();
   if (z) out.push([z.left - 4, z.top - 4, z.right + 4, z.bottom + 4]);
+  if (strip) out.push(strip);
   return out;
 }
 function planetLabels(g, s, discs) {
@@ -724,10 +781,14 @@ function planetLabels(g, s, discs) {
     if (crowd && !ALWAYS_LABEL.has(p) && state.planetHover !== p) continue;
     const w = g.measureText(p).width, gap = r + (p === 'Saturn' ? 10 : 4);
     const cands = [[x + gap, y - 7, 'left', 0], [x - gap - w, y - 7, 'left', 0], [x - w / 2, y - r - 18, 'left', 0], [x - w / 2, y + r + 4, 'left', 0], [x + gap + 14, y - 26, 'left', 1], [x - gap - w - 14, y - 26, 'left', 1], [x + gap + 14, y + 14, 'left', 1]];
+    for (const far of [26, 46, 66, 90, 120, 160]) cands.push([x - w / 2, y + r + far, 'left', 2], [x - gap - w - far, y + far * 0.6, 'left', 2], [x + gap + far, y + far * 0.6, 'left', 2], [x - gap - w - far, y - 7, 'left', 2], [x + gap + far, y - 7, 'left', 2], [x - w / 2, y - r - 16 - far, 'left', 2]);
     let pick = null;
     for (const c of cands) { const b = [c[0] - 2, c[1] - 2, c[0] + w + 2, c[1] + 16]; if (b[0] < 2 || b[2] > s.w - 2 || b[1] < 2 || b[3] > s.h - 2) continue; if (!hit(b)) { pick = c; placed.push(b); break; } }
     if (!pick) continue;
-    if (pick[3]) {
+    if (pick[3] === 2) {
+      const tx = clamp(x, pick[0], pick[0] + w), ty = pick[1] > y ? pick[1] : pick[1] + 14, d = Math.hypot(tx - x, ty - y) || 1;
+      g.strokeStyle = C.ink3; g.lineWidth = 0.8; g.beginPath(); g.moveTo(x + (tx - x) / d * (r + 1), y + (ty - y) / d * (r + 1)); g.lineTo(tx, ty); g.stroke();
+    } else if (pick[3]) {
       g.strokeStyle = C.ink3; g.lineWidth = 0.8; g.beginPath(); g.moveTo(x + Math.sign(pick[0] - x) * (r + 1), y); g.lineTo(pick[0] < x ? pick[0] + w : pick[0], pick[1] + 8); g.stroke();
     }
     text(g, p, pick[0], pick[1] + 11, { size: 12.5, weight: p === 'Earth' ? 600 : 500, color: p === 'Earth' ? C.ink : C.ink2, halo: true });
@@ -820,11 +881,11 @@ function drawTrails(g, s, sc, cx, cy) {
 const pings = [], pingAt = new Map();
 const PING_MAX = 60;
 function addPings(tA, tB, now) {
-  if (!state.playing || reduceMotion || !(tB > tA) || tB - tA > 2) return;
+  if (!state.det || !state.playing || reduceMotion || !(tB > tA) || tB - tA > 2) return;
   const i0 = lowerBound(flatT, tA), i1 = lowerBound(flatT, tB), nGlow = glowBudget(), sel = state.sel ? state.sel.idx : -1, front = showcaseOn();
   for (let i = i0; i < i1 && pings.length < PING_MAX; i++) {
     const k = flat[i][3];
-    if (k !== sel && (front ? W.w[k] < 0.5 || rankPosA[k] >= nGlow : !inFilter(O[k]))) continue;
+    if (k !== sel && (!inFilter(O[k]) || (front && (W.w[k] < 0.5 || rankPosA[k] >= nGlow)))) continue;
     const last = pingAt.get(k);
     if (last != null && now - last < DUR.travel) continue;
     pingAt.set(k, now);
@@ -855,7 +916,7 @@ function drawMap(s) {
   labelBoxes = [];
   buildPlate(s);
   if (!zoomMoving() || !staticLayer) buildStatic(s);
-  const sc = mapScale(s), cx = s.w / 2, cy = mapCy(s);
+  const sc = mapScale(s), { cx, cy } = mapGeo(s);
   s.ctx.clearRect(0, 0, s.w, s.h);
   s.ctx.drawImage(plateLayer, 0, 0, s.w, s.h);
   const f = staticR / state.viewR;
@@ -874,9 +935,10 @@ function drawMap(s) {
   const i0 = lowerBound(flatT, state.t - win), i1 = lowerBound(flatT, state.t + win);
   const lit = litSet;
   lit.clear();
+  let nDet = 0;
   if (i1 > i0) {
-    for (let k = i0; k < i1; k++) lit.add(flat[k][3]);
-    drawFan(g, ex, ey, i0, i1, sc, cx, cy);
+    for (let k = i0; k < i1; k++) { const j = flat[k][3]; if (famVis[j]) { nDet++; if (state.det) lit.add(j); } }
+    if (state.los) drawFan(g, ex, ey, i0, i1, sc, cx, cy);
   }
 
   const filtered = !!state.filter;
@@ -889,6 +951,7 @@ function drawMap(s) {
     if (state.playing && !reduceMotion) drawTrails(g, s, sc, cx, cy);
     drawFront(g, sc);
   } else for (const c of CLASS_ORDER) {
+    if (!state.fam[c]) continue;
     g.fillStyle = C.cls[c];
     const big = c !== 'MBA';
     const r = big ? 2.6 : 1.6;
@@ -942,8 +1005,9 @@ function drawMap(s) {
   const eqW = plateEq ? g.measureText(plateEq[0]).width : 0;
   if (plateEq && plateEq[3] !== 'right') { text(g, plateEq[0], plateEq[1], plateEq[2], { size: 11, color: C.ink3, align: 'left', halo: true }); labelBoxes.push([plateEq[1], plateEq[2] - 10, plateEq[1] + eqW, plateEq[2] + 3]); }
   else if (plateEq) {
-    if (bx - 14 - eqW >= 4) { text(g, plateEq[0], bx - 14, by + 4, { size: 11, color: C.ink3, align: 'right', halo: true }); labelBoxes.push([bx - 14 - eqW, by - 6, bx - 14, by + 7]); }
-    else if (bx1 - eqW >= 4) { text(g, plateEq[0], bx1, by - 24, { size: 11, color: C.ink3, align: 'right', halo: true }); labelBoxes.push([bx1 - eqW, by - 34, bx1, by - 21]); }
+    const spots = [[bx - 14, by + 4], [bx1, by - 24], [bx1, by - 42], [bx - 14, by - 14]].map(([x1, y]) => [x1, y, [x1 - eqW, y - 10, x1, y + 3]]).filter((c) => c[2][0] >= 4);
+    const spot = spots.find((c) => !hits(c[2], [...plateBoxes, ...labelBoxes])) || spots[0];
+    if (spot) { text(g, plateEq[0], spot[0], spot[1], { size: 11, color: C.ink3, align: 'right', halo: true }); labelBoxes.push(spot[2]); }
   }
   let selLab = null;
   if (state.sel) {
@@ -979,8 +1043,8 @@ function drawMap(s) {
 
   const inData = state.t >= META.tmin - 1 && state.t <= META.tmax + 1;
   if (s.w >= 600) {
-    text(s.ctx, i1 > i0 ? `${fmtN(i1 - i0)} detections within ±${win} days` : inData ? 'no detections in this sample within ±2 days' : 'outside the data window: positions are extrapolated',
-      16, s.h - 12, { size: 'micro', color: C.ink2, halo: true });
+    const note = nDet && state.det ? `${fmtN(nDet)} detections within ±${win} days` : !inData ? 'outside the data window: positions are extrapolated' : !state.det ? '' : i1 > i0 ? 'no detections of the families shown within ±2 days' : 'no detections in this sample within ±2 days';
+    if (note) text(s.ctx, note, 16, s.h - 12, { size: 'micro', color: C.ink2, halo: true });
   }
   perf.draw.push(performance.now() - t0);
   if (perf.draw.length > 600) perf.draw.shift();
@@ -1215,7 +1279,8 @@ $('#map').addEventListener('pointercancel', endPtr);
 $('#map').addEventListener('pointerleave', () => { setHover(null); hideTip(); if (state.planetHover) { state.planetHover = null; mapS.draw(mapS); } });
 function pickPlanet(e) {
   const r = $('#map').getBoundingClientRect(), s = mapS, sc = mapScale(s), x = e.clientX - r.left, y = e.clientY - r.top;
-  for (const p in PLANETS) { const P = planetNow[p]; if (P && Math.hypot(s.w / 2 + P[0] * sc - x, mapCy(s) - P[1] * sc - y) < PLANET_R[p] + 6) return p; }
+  const { cx, cy } = mapGeo(s);
+  for (const p in PLANETS) { const P = planetNow[p]; if (P && Math.hypot(cx + P[0] * sc - x, cy - P[1] * sc - y) < PLANET_R[p] + 6) return p; }
   return null;
 }
 function pickMap(e) {
@@ -1330,6 +1395,7 @@ function drawElem(s) {
   elPts = [];
   const val = (o) => yKey === 'e' ? o.e : o.inc;
   for (const c of CLASS_ORDER) {
+    if (!state.fam[c]) continue;
     g.fillStyle = C.cls[c];
     const r = c === 'MBA' ? 1.8 : 3;
     for (const pass of [0, 1]) {
@@ -1746,15 +1812,20 @@ function renderCardInner() {
       <p class="cap">Detections per band: ${BANDS.filter((b) => META.bands[b]).map((b) => `${b} ${fmtN(META.bands[b])}`).join(' · ')}.</p>`;
     const pickList = O.filter((x) => (state.filter ? state.filter(x) : x.cls !== 'MBA')).sort((p, q) => q.det.length - p.det.length);
     const picks = `<div class="picks">${pickList.slice(0, 48).map((x) => `<button class="btn" type="button" data-pick="${x.idx}"><span class="sw" style="background:${C.cls[x.cls]}"></span>${x.name} <small>${x.det.length}</small></button>`).join('')}</div>`;
-    card.innerHTML = showcaseOn() ? `<h3 class="ph">Asteroids worth a look</h3>
-      <p class="cap">Chosen from ${fmtN(N)} by orbit, close passes, size and class. Tap one, or any dot on the map, to open its card.</p>
+    const famOff = nFam < N;
+    card.innerHTML = !nFam ? `<h3 class="ph">No orbit family is shown</h3>
+      <p class="cap">Every orbit family is switched off in Layers. Switch one on, or bring them all back.</p><p><button class="btn" type="button" data-fams>Show all families</button></p>
+      <h4>This sample</h4>${stats}`
+      : showcaseOn() ? `<h3 class="ph">Asteroids worth a look</h3>
+      <p class="cap">Chosen from ${famOff ? `the ${fmtN(nFam)} in the orbit families switched on (${fmtN(N)} in all)` : fmtN(N)} by orbit, close passes, size and class. Tap one, or any dot on the map, to open its card.</p>
       <ul class="hooks">${topList().map((x) => `<li><button type="button" data-pick="${x.idx}"><span class="sw" style="background:${C.cls[x.cls]}"></span><b>${esc(x.name)}</b>${SC.chipsHtml(chipsFor(x).slice(0, 2))}</button></li>`).join('')}</ul>
-      <details class="about ast-more"><summary>Everything outside the main belt (${fmtN(pickList.length)})</summary><p class="cap">${pickList.length > 48 ? 'The 48 most detected, sorted' : 'Sorted'} by number of detections.</p>${picks}</details>
+      <details class="about ast-more"><summary>${famOff ? 'Everything in the families shown' : 'Everything outside the main belt'} (${fmtN(pickList.length)})</summary><p class="cap">${pickList.length > 48 ? 'The 48 most detected, sorted' : 'Sorted'} by number of detections.</p>${picks}</details>
       <h4>This sample</h4>${stats}`
       : `<h3 class="ph">${state.filter ? 'In this view' : 'Pick an asteroid'}</h3>
       <p class="cap">${pickList.length > 48 ? `The 48 most detected of ${fmtN(pickList.length)}` : `${fmtN(pickList.length)} asteroids`}, sorted by number of detections. Tap a name, or any dot on the map, to open its card.</p>${picks}
       <h4>This sample</h4>${stats}`;
     card.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => select(O[+b.dataset.pick], { zoom: true })));
+    card.querySelectorAll('[data-fams]').forEach((b) => b.addEventListener('click', allFamilies));
     return;
   }
   const bands = BANDS.filter((b) => o.det.some((d) => BANDS[d[1]] === b));
@@ -1804,7 +1875,40 @@ function renderCardInner() {
   cardPlots.push(lcPlot(card.querySelector('.lc'), o));
 }
 
+function syncBar() {
+  bar.set('los', { on: state.los }); bar.set('det', { on: state.det });
+  for (const c of CLASS_ORDER) { const n = META.classes[c] || 0; bar.set(c, { on: state.fam[c], off: !n, src: n ? fmtN(n) : 'none in this sample' }); }
+}
+const FAM_VIEWS = new Set(['all', 'fam', 'neo', 'hun', 'hil', 'tro']);
+function markPreset(id) {
+  state.preset = id;
+  pnav.querySelectorAll('.btn').forEach((x) => { x.classList.toggle('on', x.dataset.preset === id); x.setAttribute('aria-pressed', String(x.dataset.preset === id)); });
+}
+function famSync() {
+  if (FAM_VIEWS.has(state.preset)) markPreset(famAll() ? 'all' : 'fam');
+  clearPings();
+  applyFilters(); syncBar(); legendMap();
+}
+function famChanged() {
+  famSync();
+  if (state.hover && !state.fam[state.hover.cls]) { setHover(null); hideTip(); }
+  if (state.sel && !state.fam[state.sel.cls]) select(null); else { renderCard(); redrawAll(); }
+}
+function allFamilies() { famsOnly(); famChanged(); }
+function onLayer(id, want, only) {
+  if (id === 'los' || id === 'det') {
+    state[id] = want;
+    if (id === 'det') clearPings();
+    syncBar(); mapS.draw(mapS);
+    return;
+  }
+  if (!(id in state.fam)) return;
+  if (only) { if (CLASS_ORDER.every((c) => state.fam[c] === (c === id))) famsOnly(); else famsOnly(id); } else state.fam[id] = want;
+  famChanged();
+}
+bar.on((id, want, { only }) => onLayer(id, want, only));
 function select(o, opts = {}) {
+  if (o && !state.fam[o.cls]) { state.fam[o.cls] = true; famSync(); }
   state.sel = o;
   if (!document.body.dataset.mode || document.body.dataset.mode === 'asteroids') setUrl({ sel: o ? o.name : null });
   staticKey = '';
@@ -1826,29 +1930,28 @@ function redrawAll() {
 }
 
 const PRESETS = [
-  { id: 'all', label: 'Whole sample', run: () => { state.pfilter = null; select(null); flyZoom(3.9); } },
+  { id: 'all', label: 'Whole sample', run: () => { state.pfilter = null; famsOnly(); state.los = true; state.det = true; select(null); flyZoom(3.9); } },
   { id: 'cz10', label: 'Follow 2026 CZ10', run: () => {
-    state.pfilter = null; const o = byName.get(norm('2026 CZ10'));
+    state.pfilter = null; famsOnly(); const o = byName.get(norm('2026 CZ10'));
     select(o, { zoom: true }); state.t = Math.floor(Math.min(...o.det.map((d) => d[0] + MJD_OFF))) - 10; state.speed = 5; syncTime(); if (!reduceMotion) setPlaying(true);
   } },
   { id: 'hj4', label: '2020 HJ4 close pass', run: () => {
-    state.pfilter = null; const o = byName.get(norm('2020 HJ4'));
+    state.pfilter = null; famsOnly(); const o = byName.get(norm('2020 HJ4'));
     select(o); flyZoom(1.8); state.t = dateMjd(2026, 9, 25); state.speed = 1; syncTime(); if (!reduceMotion) setPlaying(true);
   } },
-  { id: 'neo', label: 'Near-Earth & Mars-crossers', run: () => { state.pfilter = (o) => o.cls === 'NEO' || o.cls === 'MC'; select(null); flyZoom(3.2); } },
-  { id: 'hun', label: 'Hungarias', run: () => { state.pfilter = (o) => o.cls === 'HUN'; select(null); flyZoom(2.4); } },
-  { id: 'hil', label: 'Hildas', run: () => { state.pfilter = (o) => o.cls === 'HIL'; select(null); flyZoom(6.2); } },
-  { id: 'tro', label: 'Jupiter Trojans', run: () => { state.pfilter = (o) => o.cls === 'TRO'; select(null); flyZoom(6.2); } },
-  { id: 'kirk', label: 'Edges of the 3:1 gap', run: () => { state.pfilter = (o) => o.a > 2.4 && o.a < 2.6; select(null); flyZoom(3.2); } },
-  { id: 'met', label: 'Last night’s meteoroids', run: () => { state.pfilter = null; select(null); arrive(-1); } },
+  { id: 'neo', label: 'Near-Earth & Mars-crossers', run: () => { state.pfilter = null; famsOnly('NEO', 'MC'); select(null); flyZoom(3.2); } },
+  { id: 'hun', label: 'Hungarias', run: () => { state.pfilter = null; famsOnly('HUN'); select(null); flyZoom(2.4); } },
+  { id: 'hil', label: 'Hildas', run: () => { state.pfilter = null; famsOnly('HIL'); select(null); flyZoom(6.2); } },
+  { id: 'tro', label: 'Jupiter Trojans', run: () => { state.pfilter = null; famsOnly('TRO'); select(null); flyZoom(6.2); } },
+  { id: 'kirk', label: 'Edges of the 3:1 gap', run: () => { state.pfilter = (o) => o.a > 2.4 && o.a < 2.6; famsOnly(); select(null); flyZoom(3.2); } },
+  { id: 'met', label: 'Last night’s meteoroids', run: () => { state.pfilter = null; famsOnly(); select(null); arrive(-1); } },
 ];
 const pnav = $('#presets');
 function runPreset(id) {
   const p = PRESETS.find((x) => x.id === id);
-  state.preset = id;
   if (id !== 'met') metOff();
-  pnav.querySelectorAll('.btn').forEach((x) => { x.classList.toggle('on', x.dataset.preset === id); x.setAttribute('aria-pressed', String(x.dataset.preset === id)); });
-  p.run(); applyFilters(); legendMap(); renderCard(); redrawAll();
+  markPreset(id);
+  p.run(); applyFilters(); syncBar(); legendMap(); renderCard(); redrawAll();
 }
 for (const p of PRESETS) {
   const b = document.createElement('button');
@@ -1877,18 +1980,10 @@ export const provider = {
 };
 function legendMap() {
   const counts = META.classes;
-  const clsBtns = (withN) => CLASS_ORDER.filter((c) => counts[c]).map((c) => `<button type="button" class="chip k${state.preset === 'cls-' + c ? ' on' : ''}" data-cls="${c}" title="${CLASS[c].name}: ${CLASS[c].desc}. Click to show only these." aria-pressed="${state.preset === 'cls-' + c}"><span class="sw" style="background:${C.cls[c]}"></span>${CLASS[c].short}${withN ? ' ' + fmtN(counts[c]) : ''}</button>`).join('');
-  $('#legend-map').innerHTML = `<span class="ttl">Orbit class (click to filter):</span>` + clsBtns(true) +
-    `<span class="k"><span class="sw" style="background:${C.dark ? '#ffe4be' : '#8a3a14'};box-shadow:0 0 6px ${C.dark ? 'rgba(242,168,120,0.9)' : 'rgba(176,70,24,0.6)'}"></span>detected by Rubin within ±2 d</span><span class="k"><span class="sw sq" style="background:${C.gold};opacity:.45"></span>Rubin's lines of sight</span><span class="k"><span class="sw ring" style="border-color:${C.hi}"></span>selected</span>`;
-  $('#legend-el').innerHTML = clsBtns(false) +
+  $('#astKey').innerHTML = `<span class="k"><span class="sw" style="background:${C.dark ? '#ffe4be' : '#8a3a14'};box-shadow:0 0 6px ${C.dark ? 'rgba(242,168,120,0.9)' : 'rgba(176,70,24,0.6)'}"></span>detected by Rubin within ±2 d</span><span class="k"><span class="sw sq" style="background:${C.gold};opacity:.45"></span>Rubin's lines of sight</span><span class="k"><span class="sw ring" style="border-color:${C.hi}"></span>selected</span><span class="k"><span class="sw ln" style="border-color:${C.cls.NEO}"></span>next 30 days of a close pass</span><span class="k"><span class="sw sq" style="background:${C.cls.MBA};opacity:.4"></span>soft haze: the rest of the sample</span>`;
+  $('#legend-el').innerHTML = CLASS_ORDER.filter((c) => counts[c]).map((c) => `<button type="button" class="chip k" data-cls="${c}" title="${CLASS[c].name}: ${CLASS[c].desc}. Click to show or hide, Alt-click to show only these." aria-pressed="${state.fam[c]}"><span class="sw" style="background:${C.cls[c]}"></span>${CLASS[c].short}</button>`).join('') +
     `<span class="k"><span class="sw ln" style="border-color:${C.gold}"></span>Jupiter resonance</span>`;
-  document.querySelectorAll('[data-cls]').forEach((b) => b.addEventListener('click', () => {
-    const c = b.dataset.cls;
-    if (state.preset === 'cls-' + c) { runPreset('all'); return; }
-    state.preset = 'cls-' + c; state.pfilter = (o) => o.cls === c;
-    pnav.querySelectorAll('.btn').forEach((x) => x.classList.remove('on'));
-    select(null); applyFilters(); legendMap(); renderCard(); redrawAll();
-  }));
+  $('#legend-el').querySelectorAll('[data-cls]').forEach((b) => b.addEventListener('click', (e) => onLayer(b.dataset.cls, !state.fam[b.dataset.cls], e.altKey)));
   $('#legend-cad').innerHTML = `<span class="k"><span class="sw sq" style="background:${C.bar}"></span>all Fink alerts</span><span class="k"><span class="sw sq" style="background:${C.bar2}"></span>matched to known SSOs</span><span class="k"><span class="sw sq" style="background:${C.gold}"></span>this sample</span><span class="k"><span class="sw sq" style="background:${C.hi}"></span>selected asteroid's nights</span>`;
 }
 
@@ -1901,7 +1996,7 @@ function metaText() {
 }
 function rebuild() {
   const selKey = state.sel ? state.sel.key : null, hadFilter = state.preset;
-  buildData(); sizeRange(); applyFilters();
+  buildData(); sizeRange(); applyFilters(); syncBar();
   state.sel = selKey ? byName.get(selKey) || null : null;
   state.hover = null;
   staticKey = '';
@@ -1977,10 +2072,11 @@ new ResizeObserver(drawSizeHist).observe($('#dual'));
 onTheme(() => { spriteCache.clear(); legendMap(); renderCard(); redrawAll(); drawSizeHist(); });
 
 export function start(params) {
-  pill = SC.makePill($('#astTools'), { onToggle: toggleShowAll, onBack: () => runPreset('all') });
+  pill = SC.makePill($('#astTools'), { onToggle: toggleShowAll, onBack: () => (state.preset === 'fam' ? allFamilies() : runPreset('all')) });
   legendMap();
   sizeRange();
   applyFilters();
+  syncBar();
   renderCard();
   setZoom(3.9);
   syncTime();
