@@ -518,11 +518,12 @@ function* skyStaticSteps(s, key) {
     const [u, v] = hammer(...eq2gal(ra, dec)), x = f.X(u), y = f.Y(v), off = 1.75 * f.sc / 57 + 6;
     if (nm && vis2(x, y)) skyLabel(lg, nm, x + (i % 2 ? -off : off), y + (i % 2 ? off + 8 : -off), { size: sz - 2, color: C().ink, align: i % 2 ? 'right' : 'left' }, placed, [...avoid, ...gridBoxes]);
   });
-  if (s.w >= 600) text(lg, k > 1.01 ? `zoom ×${k.toFixed(k < 10 ? 1 : 0)} · Gaia density cells are 0.5° wide${k > 12 ? ', so the wash is smooth but not sharper than that' : ''}` : '', 12, 18, { size: 11, color: C().ink3, halo: true });
+  const noteY = phoneQ.matches ? 18 : HUD_ROW + 12;
+  if (s.w >= 600) text(lg, k > 1.01 ? `zoom ×${k.toFixed(k < 10 ? 1 : 0)} · Gaia density cells are 0.5° wide${k > 12 ? ', so the wash is smooth but not sharper than that' : ''}` : '', 12, noteY, { size: 11, color: C().ink3, halo: true });
   if (TILES && k >= 1) namedStarLabels(lg, f, s, k);
   if (tl.length && tw > 0 && s.w >= 600) {
     const t = tl[0], cell = t.step;
-    text(lg, `fine Gaia tile: ${t.name}, ${cell}° cells, ${fmtN(Math.round(t.countMin / cell / cell))}–${fmtN(Math.round(t.countMax / cell / cell))} stars per deg²${t.grainy ? ' (grain is real counting noise, drawn softened)' : ''}`, 12, 34, { size: 11, color: C().ink3, halo: true });
+    text(lg, `fine Gaia tile: ${t.name}, ${cell}° cells, ${fmtN(Math.round(t.countMin / cell / cell))}–${fmtN(Math.round(t.countMax / cell / cell))} stars per deg²${t.grainy ? ' (grain is real counting noise, drawn softened)' : ''}`, 12, noteY + 16, { size: 11, color: C().ink3, halo: true });
   }
   lanGrid = nextLanGrid; lanCv = nextLanCv;
   if (hooks.staticOverlay) hooks.staticOverlay(g, s, f);
@@ -1653,7 +1654,16 @@ function wireProjSwitch() {
   K.shell.keyHelp.push({ keys: ['D'], label: 'Sky, distance, HR diagram: the same stars', kw: 'projection drop distance hr diagram morph', mode: 'stars', run: () => cycleProjection(1) });
 }
 const SWITCH_LEADS_FROM = 640, LONG_PILL_FROM = 1040, ROW_STEPS = ['row-k', 'row-i'];
-const row = { short: false };
+const row = { short: false, terse: false, gain: 0 };
+const BACK_LONG = 'Back to the showcase', BACK_SHORT = 'Back';
+const backIsLong = () => tonightOn() || (st.preset !== 'nu' && st.selNu < 0 && !scOn());
+function terseGain(btn) {
+  if (row.gain) return row.gain;
+  const g = document.createElement('canvas').getContext('2d');
+  g.font = getComputedStyle(btn).font;
+  row.gain = Math.ceil(g.measureText(BACK_LONG).width - g.measureText(BACK_SHORT).width);
+  return row.gain;
+}
 function fitRow() {
   const wrap = $('#sky').parentElement, hudL = wrap.querySelector('.hud-l'), hudR = wrap.querySelector('.hud-r'), sw = $('#projSwitch'), W = wrap.clientWidth;
   if (!W) return;
@@ -1667,10 +1677,16 @@ function fitRow() {
   const short = lead && free < LONG_PILL_FROM;
   if (short !== row.short) { row.short = short; lodKey = ''; if (entered) redraw(); }
   wrap.classList.remove(...ROW_STEPS);
-  if (phoneQ.matches) return;
-  hudL.style.flex = 'none';
-  for (const step of ROW_STEPS) { if (hudL.offsetWidth + 8 + hudR.offsetWidth <= W) break; wrap.classList.add(step); }
-  hudL.style.flex = '';
+  let terse = false;
+  if (!phoneQ.matches) {
+    const btn = pill.el.querySelector('button'), gain = terseGain(btn), shown = backIsLong() && btn.textContent === BACK_SHORT ? gain : 0;
+    const fits = () => hudL.offsetWidth + shown - (terse ? gain : 0) + 8 + hudR.offsetWidth <= W;
+    hudL.style.flex = 'none';
+    if (!fits() && backIsLong()) terse = true;
+    for (const step of ROW_STEPS) { if (fits()) break; wrap.classList.add(step); }
+    hudL.style.flex = '';
+  }
+  if (terse !== row.terse) { row.terse = terse; lodKey = ''; if (entered) redraw(); }
 }
 function watchRow() {
   const wrap = $('#sky').parentElement, ro = new ResizeObserver(fitRow);
@@ -1718,12 +1734,12 @@ function runLod(s) {
   }
   if (lodFirst) { W.w.set(W.tgt); lodFirst = false; }
   const brief = s.w < 600 || row.short;
-  if (pill && tonightOn()) pill.set(tn.pillLabel(), 'Back to the showcase', 'back');
+  if (pill && tonightOn()) pill.set(tn.pillLabel(), row.terse ? BACK_SHORT : BACK_LONG, 'back');
   else if (pill && st.preset === 'nu') pill.set(brief ? `${fmtN(NUm.NU.n)} alerts` : `${fmtN(NUm.NU.n)} neutrino alerts since 2016 · Rubin dimmed`, brief ? 'Back' : 'Back to the showcase', 'back', true);
   else if (pill && st.selNu >= 0 && NUm.alertOf(st.selNu)) pill.set(brief ? NUm.alertOf(st.selNu).name : `${NUm.alertOf(st.selNu).name} · zoomed to its region`, 'Back', 'back', true);
   else if (pill) {
     const [t, b, m] = SC.pillCopy({ phone: brief, all: st.showAll, guided: !scOn(), accepted, total: N, n0, zoomed: view.k > 1.05 });
-    pill.set(t, b, m);
+    pill.set(t, m === 'back' && row.terse ? BACK_SHORT : b, m);
   }
   K.pingLadder();
 }
