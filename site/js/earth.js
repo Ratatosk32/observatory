@@ -188,7 +188,13 @@ const view = { lat: (M.defaultView || [0, -60])[0], lon: (M.defaultView || [0, -
 const phoneQ = matchMedia('(max-width: 699.98px)');
 const compactQ = matchMedia('(max-width: 699.98px), (min-width: 700px) and (max-height: 520px)');
 const HUD_BAND = 46;
-const box = { w: 0, h: 0, dpr: 1, R: 1, cx: 0, cy: 0, capR: 0, capN: [0, 0], capS: [0, 0], phone: false };
+const box = { w: 0, h: 0, dpr: 1, R: 1, cx: 0, cy: 0, capR: 0, capN: [0, 0], capS: [0, 0], capK: 1.35, phone: false };
+const LIMB = 1.035, CAP_GAP = 12, CAP_K = 1.045;
+const capReach = (c, r) => (Math.hypot(box.cx - c[0], box.cy - c[1]) - r - CAP_GAP) / (LIMB * box.R);
+function toolStrip() {
+  const el = $('#earthRoot .ltools');
+  return el && !phoneQ.matches && el.offsetHeight ? [52, el.offsetTop + el.offsetHeight] : [0, 0];
+}
 let built = false, entered = false, G = null, glFail = '', imgs = null, ov = null, stripS = null, pill = null, whyEl = null;
 let wrapAt = 0, wrapAlpha = 1, raf = 0, lastTs = 0, glDirty = true, lastSunPx = null;
 let drawnFlashes = 0;
@@ -248,13 +254,25 @@ function layout() {
   box.dpr = Math.min(window.devicePixelRatio || 1, r.width < 700 ? 1.5 : 2);
   box.phone = box.w < 600 || box.w / Math.max(1, box.h) < 1.7;
   const { w, h } = box;
+  const strip = toolStrip();
   if (!box.phone) {
-    box.R = 0.47 * h; box.cx = w / 2; box.cy = h / 2;
-    box.capR = 0.26 * h; box.capN = [0.125 * w, 0.56 * h]; box.capS = [0.875 * w, 0.56 * h];
+    const aw = w - strip[0];
+    box.R = 0.47 * h; box.cx = aw / 2; box.cy = h / 2;
+    box.capR = Math.max(40, Math.min(0.26 * h, (aw / 2 - 8 - LIMB * CAP_K * box.R - CAP_GAP) / 2));
+    box.capN = [8 + box.capR, h / 2]; box.capS = [aw - 8 - box.capR, h / 2];
   } else {
-    box.R = Math.min(0.42 * w, 0.46 * h); box.cx = w / 2; box.cy = box.R + 6 + (phoneQ.matches && h > 2 * box.R + 60 ? HUD_BAND : 0);
-    box.capR = 0.105 * w; box.capN = [box.capR + 2, h - box.capR - 2]; box.capS = [w - box.capR - 2, h - box.capR - 2];
+    const band = (R) => (phoneQ.matches && h > 2 * R + 60 ? HUD_BAND : 0);
+    const caps = (r) => [[r + 2, h - r - 2], [w - r - 2 - (h - 2 * r - 2 < strip[1] + 8 ? strip[0] : 0), h - r - 2]];
+    const fits = (r) => caps(r).every((c) => capReach(c, r) >= CAP_K);
+    let r = 0.105 * w;
+    box.R = Math.min(0.42 * w, 0.46 * h); box.cx = w / 2; box.cy = box.R + 6 + band(box.R);
+    for (let i = 0; i < 60 && !fits(r); i++) {
+      if (r > 0.08 * w) r *= 0.97;
+      else { box.R *= 0.98; box.cy = box.R + 6 + band(box.R); }
+    }
+    box.capR = r; [box.capN, box.capS] = caps(r);
   }
+  box.capK = Math.min(capReach(box.capN, box.capR), capReach(box.capS, box.capR));
   cv.width = Math.round(w * box.dpr); cv.height = Math.round(h * box.dpr);
   const o = $('#earthOv'); o.width = cv.width; o.height = cv.height;
   ov.setTransform(box.dpr, 0, 0, box.dpr, 0, 0);
@@ -271,7 +289,7 @@ function layout() {
   }
 }
 const Rk = () => box.R * view.k;
-const capA = () => clamp((1.35 - view.k) / 0.2, 0, 1);
+const capA = () => clamp((box.capK - view.k) / 0.03, 0, 1);
 let basis = null;
 function makeBasis() {
   const p = view.lat * DEG, l = view.lon * DEG;

@@ -149,6 +149,46 @@ async function settle(page, mode) {
   await new Promise((r) => setTimeout(r, 1800));
 }
 
+function capGap() {
+  const e = window.Observatory.earth, b = e && e.box;
+  if (!b || !b.capR) return 'no cap geometry';
+  const out = [];
+  for (const [name, c] of [['north', b.capN], ['south', b.capS]]) {
+    const gap = Math.hypot(b.cx - c[0], b.cy - c[1]) - b.R - b.capR;
+    if (!(gap >= 6)) out.push(`${name} polar globe is ${gap.toFixed(1)} px from the main globe (needs at least 6)`);
+    if (c[0] - b.capR < -0.5 || c[0] + b.capR > b.w + 0.5 || c[1] + b.capR > b.h + 0.5) out.push(`${name} polar globe leaves the canvas`);
+  }
+  return out.join('; ');
+}
+const CAP_SIZES = opt('cap-sizes', '360x780,390x844,844x390,768x1024,1024x768,1280x720,1366x768,1440x900,1920x1080,2560x1080').split(',').map((s) => s.split('x').map(Number));
+async function capChecks(lines) {
+  let bad = 0;
+  for (const [w, h] of CAP_SIZES) {
+    const page = await browser.newPage();
+    try {
+      const touch = w < 700 || h < 500;
+      await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+      await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch });
+      await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) { return; } });
+      await page.goto(`${BASE}?mode=earth&still`, { waitUntil: 'load', timeout: 60000 });
+      await settle(page, 'earth');
+      for (const state of ['card open', 'card collapsed']) {
+        if (state === 'card collapsed') {
+          const done = await page.evaluate(() => { const b = document.querySelector('.scene[data-floor="earth"] > .card .pctl .col'); if (!b || !b.getClientRects().length) return false; b.click(); return true; });
+          if (!done) continue;
+          await new Promise((r) => setTimeout(r, 700));
+        }
+        const res = await page.evaluate(capGap);
+        if (res) bad++;
+        lines.push(`${res ? 'FAIL' : 'ok  '} earth ${w}x${h} ${state}: ${res || 'polar globes clear of the main globe'}`);
+      }
+    } finally {
+      await page.close();
+    }
+  }
+  return bad;
+}
+
 let browser;
 async function main() {
   browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'] });
@@ -188,6 +228,7 @@ async function main() {
       }
     }
   }
+  if (MODES.includes('earth') && !flag('no-caps')) bad += await capChecks(lines);
   return { lines, bad };
 }
 

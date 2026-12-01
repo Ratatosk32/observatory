@@ -156,16 +156,19 @@ function enterFloor(m, mod, obj) {
 }
 
 const SUBS = {
-  earth: 'Lightning, aurora and the solar wind above you',
-  asteroids: 'The asteroids Rubin is watching',
-  stars: 'Variable stars, supernovae and quasars from Rubin’s alerts',
-  dm: 'The oldest light and the dark matter that bends it',
+  earth: ['Where is the night sky glowing?', 'Lightning, aurora and the solar wind above you'],
+  asteroids: ['Where are they, and where is Rubin looking?', 'The asteroids Rubin is watching'],
+  stars: ['Where in the sky does something change?', 'Variable stars, supernovae and quasars from Rubin’s alerts'],
+  dm: ['The oldest light, bent by everything in between', 'The oldest light and the dark matter that bends it'],
 };
 const ladder = initLadder({ onPick: (m) => setMode(m) });
+onKey('g', () => ladder.togglePeek());
+shell.keyHelp.push({ keys: ['G'], label: 'Distance ladder' });
 function syncModeUi() {
   ladder.select(mode);
   document.title = `Look up · ${FLOORS[mode].name}`;
-  $('#sub').textContent = SUBS[mode];
+  $('#sub').textContent = SUBS[mode][0];
+  $('#sub').title = SUBS[mode][1];
 }
 async function leaveMode(m) {
   if (!m || !modules[m]) return;

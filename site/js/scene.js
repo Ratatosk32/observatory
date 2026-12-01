@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { popFrom, play, stagger, watchSegments, slideTab, reduced, ease, DUR, EXIT, STAGGER } from './motion.js';
 import { stageSnapshot, climbEntrance } from './transition.js';
 
-export const ICON = Object.fromEntries(['chev', 'views', 'book', 'inst', 'info', 'close'].map((k) => [k, icon(k)]));
+export const ICON = Object.fromEntries(['chev', 'views', 'book', 'inst', 'info', 'close', 'panel'].map((k) => [k, icon(k)]));
 
 const INDEP = 'Independent project, not affiliated with or endorsed by the Vera C. Rubin Observatory.';
 const CREDITS = {
@@ -51,6 +51,7 @@ export function sceneHtml(m, o) {
           ${hudBtn('hb-inst', ICON.inst, 'Instruments', `${m}Drawer`, false)}
           <button type="button" class="btn glass icon hb-icon hb-info" aria-haspopup="dialog" aria-expanded="false" aria-controls="${m}Info" aria-label="About this view" title="About this view, key and credits">${ICON.info}</button>
           ${pop(`${m}Info`, 'About this view', info, 'pop-info')}
+          <button type="button" class="btn glass hb-card" aria-expanded="false" aria-controls="${o.card.id}" hidden>${ICON.panel}<span class="hb-t"></span></button>
         </div>
       </div>
       ${o.zoom || ''}
@@ -328,6 +329,7 @@ export function showCard(m = body.dataset.mode) {
   const s = scenes[m];
   if (!s) return false;
   if (s.sheet.on()) { s.sheet.raise('half'); return true; }
+  if (s.fold && s.main.querySelector('.card').classList.contains('collapsed')) s.fold(false, false);
   const c = s.main.querySelector('.card'), r = c.getBoundingClientRect();
   if (r.top > innerHeight - 80 || r.bottom < 80) c.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
   return true;
@@ -380,12 +382,25 @@ export function wireScene(m, root) {
   head.appendChild(ctl);
   let stored = false;
   try { stored = localStorage.getItem('observatory-collapsed-' + card.querySelector('h2').id) === '1'; } catch (e) { stored = false; }
-  ctl.querySelector('.col').addEventListener('click', () => {
-    const v = !card.classList.contains('collapsed');
+  const tab = stage.querySelector('.hb-card'), cardKey = 'observatory-collapsed-' + card.querySelector('h2').id;
+  const tabName = () => {
+    const h = card.querySelector('[aria-live] > h3') || card.querySelector('h2');
+    const t = h.textContent.trim() || card.querySelector('h2').textContent.trim();
+    tab.querySelector('.hb-t').textContent = t;
+    tab.setAttribute('aria-label', `Show the card: ${t}`); tab.title = 'Show the card';
+  };
+  const fold = (v, keep = true) => {
     setCollapsed(card, v);
-    try { if (v) localStorage.setItem('observatory-collapsed-' + card.querySelector('h2').id, '1'); else localStorage.removeItem('observatory-collapsed-' + card.querySelector('h2').id); } catch (e) { return; }
-  });
-  setCollapsed(card, stored);
+    tab.hidden = !v;
+    if (v) tabName();
+    if (!keep) return;
+    try { if (v) localStorage.setItem(cardKey, '1'); else localStorage.removeItem(cardKey); } catch (e) { return; }
+  };
+  s.fold = fold;
+  ctl.querySelector('.col').addEventListener('click', () => { const v = !card.classList.contains('collapsed'); fold(v); if (v) tab.focus({ preventScroll: true }); });
+  tab.addEventListener('click', () => { fold(false); ctl.querySelector('.col').focus({ preventScroll: true }); });
+  new MutationObserver(() => { if (!tab.hidden) tabName(); }).observe(card.querySelector('[aria-live]'), { childList: true });
+  fold(stored, false);
   s.sheet = makeSheet(s, card);
   watchKicker(m, card);
   const v = stage.querySelector('.verdict');
@@ -669,6 +684,7 @@ function watchKicker(m, card) {
     typeset(body);
     const head = body.querySelector(':scope > h3');
     const isObj = !!head && !head.classList.contains('ph');
+    if (isObj && !wasObj && shown && card.classList.contains('collapsed') && !phoneQ.matches && scenes[m] && scenes[m].fold) scenes[m].fold(false, false);
     const now = `${t}|${head ? head.textContent : ''}`;
     const climb = climbEntrance(m);
     if (climb != null && real.length) stagger(inView(bands(body)), { y: 8, delay: climb });
