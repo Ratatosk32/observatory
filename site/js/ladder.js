@@ -13,6 +13,7 @@ export const U = { max: uCm(1090) + 0.05, fork: uLt(0.03), cmbLt: uLt(1090), cmb
 export const FLOORS = [
   { name: 'Lightning', sub: '10–18 km', a: uKm(10), b: uKm(18) },
   { name: 'Ozone layer', sub: '15–35 km', a: uKm(15), b: uKm(35), col: 1 },
+  { id: 'meteors', name: 'Meteors', sub: '45–125 km, mostly 80–110', a: uKm(45), b: uKm(125), col: 1 },
   { name: 'Aurora', sub: '100–300 km', a: uKm(100), b: uKm(300) },
   { name: 'Solar wind at L1', sub: '1.5 million km', a: uKm(1.5e6), b: uKm(1.5e6), tick: true },
   { name: 'Asteroids', sub: '0.02–6 AU from Earth', a: uKm(0.02 * KM_PER_AU), b: uKm(6 * KM_PER_AU) },
@@ -21,6 +22,12 @@ export const FLOORS = [
   { name: 'Galaxy clusters', sub: '0.7–10 Gyr of light', a: uLt(0.05), b: uLt(2) },
   { name: 'The CMB', sub: '13.5 Gyr of light', extra: 'now ~44 Gly away (comoving)', a: uLt(1090), b: uLt(1090), tick: true, cmb: true },
 ];
+export function setFloor(id, patch) {
+  const f = FLOORS.find((x) => x.id === id);
+  if (!f) return;
+  Object.assign(f, patch);
+  window.dispatchEvent(new Event('ladderfloors'));
+}
 const LANDMARKS = [['Moon', uKm(384400)], ['Voyager 1', uKm(2.5e10)], ['1 light-year', uLy(1)], ['Galactic centre', uLy(26000)], ['Andromeda', uLy(2.5e6)]];
 const DECADES = [[uKm(10), '10 km'], [uKm(1000), '1,000 km'], [uKm(1e6), '1 M km'], [uKm(KM_PER_AU), '1 AU'], [uLy(1), '1 ly'], [uLy(1000), '1,000 ly'], [uLy(1e6), '1 Mly'], [uLy(1e9), '1 Gly'], [uLy(1e10), '10 Gly']];
 const ZTICKS = [0.1, 0.5, 1, 2, 1090];
@@ -63,6 +70,12 @@ function labelLayout(y, top, bottom) {
     placed.push({ ...it, ty });
     last = ty + it.h;
   }
+  let lim = bottom;
+  for (let i = placed.length - 1; i >= 0; i--) {
+    const p = placed[i];
+    if (p.ty + p.h > lim) p.ty = lim - p.h;
+    lim = p.ty - 4;
+  }
   return placed;
 }
 
@@ -85,7 +98,7 @@ function vertical(svg, g) {
   FLOORS.forEach((f, i) => {
     const a = y(f.a), b = y(f.b);
     const d = f.tick ? `M${X + 2} ${a}h6${f.cmb ? `M${cmX - 3} ${y(U.cmbCm)}h6` : ''}` : `M${X + (f.col ? 9 : 5)} ${a}V${Math.min(b, a - 2)}`;
-    s += `<path class="fl" d="${d}"/><path class="fl lit" data-i="${i}" d="${d}"/>`;
+    s += `<path class="fl${f.gold ? ' gold' : ''}" d="${d}"/><path class="fl lit" data-i="${i}" d="${d}"/>`;
   });
   s += `<path class="h7" d="M${X + 3} ${y(U.hidden)}h3"/>`;
   for (const [, u] of LANDMARKS) s += `<circle class="lm" cx="${X + 4}" cy="${y(u)}" r="0.8"/>`;
@@ -529,6 +542,7 @@ export function initLadder({ onPick }) {
   let relayout = 0;
   new ResizeObserver(() => { cancelAnimationFrame(relayout); relayout = requestAnimationFrame(() => { layout(); pull('event'); }); }).observe(nav);
   wideQ.addEventListener('change', layout); pinQ.addEventListener('change', layout);
+  window.addEventListener('ladderfloors', () => { layout(); pull('event'); });
   layout();
 
   return { select, mode, get state() { return S; } };

@@ -116,10 +116,21 @@ if (existsSync(earthPath)) {
   const tdir = join(site, 'data', 'earth-tiles');
   if (existsSync(tdir)) for (const t of readdirSync(tdir)) budgets.push([`earth-tiles/${t}`, gzipSync(readFileSync(join(tdir, t))).length, 300]);
   const foot = (readFileSync(join(site, 'js', 'scene.js'), 'utf8').match(/\n {2}earth: \{[\s\S]*?\n {2}\},/) || [''])[0];
-  for (const credit of ['NOAA Space Weather Prediction Center', 'OVATION', 'GOES-R Geostationary Lightning Mapper', 'NOAA Open Data Dissemination', 'Black Marble', 'NASA GIBS', 'Natural Earth', 'Contains modified EUMETSAT Meteosat data']) {
+  for (const credit of ['NOAA Space Weather Prediction Center', 'OVATION', 'GOES-R Geostationary Lightning Mapper', 'NOAA Open Data Dissemination', 'Black Marble', 'NASA GIBS', 'Natural Earth', 'Contains modified EUMETSAT Meteosat data', 'Global Meteor Network']) {
     if (!foot.includes(credit)) problems.push(`site/js/scene.js: the Earth credits lack "${credit}"`);
   }
 }
+const meteorPath = join(site, 'data', 'meteors.json');
+if (existsSync(meteorPath)) {
+  try {
+    const raw = readFileSync(meteorPath, 'utf8');
+    const d = JSON.parse(raw);
+    if (d.v !== 1 || !d.meta || !d.meta.t0 || !d.meta.t1 || !Array.isArray(d.fg) || !d.bg || !Array.isArray(d.bg.t) || !Array.isArray(d.showers) || !d.cover || !d.hist) problems.push('site/data/meteors.json: lacks v1, meta.t0/t1, fg, bg, showers, hist or cover');
+    budgets.push(['meteors.json', gz(raw), 90]);
+  } catch {
+    problems.push('site/data/meteors.json: does not parse');
+  }
+} else problems.push('site/data/meteors.json: missing');
 const briefPath = join(site, 'data', 'brief.json');
 if (existsSync(briefPath)) {
   try {

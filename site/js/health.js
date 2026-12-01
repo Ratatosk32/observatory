@@ -2,7 +2,7 @@ import { $, esc, fmtN, fmtShort, nightMjd } from './kit.js';
 
 const day = (label) => fmtShort(nightMjd(+label));
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const STEP_NAMES = { stars: 'stars', asteroids: 'asteroids', dm: 'dark matter', showcase: 'showcase', tonight: 'Tonight', earth: 'Earth' };
+const STEP_NAMES = { stars: 'stars', asteroids: 'asteroids', dm: 'dark matter', showcase: 'showcase', tonight: 'Tonight', earth: 'Earth', atmos: 'atmosphere', meteors: 'meteors' };
 const MODE_NAMES = { stars: 'Stars', asteroids: 'Asteroids', dm: 'Dark matter', tonight: 'Tonight', earth: 'Earth' };
 const LEVELS = { ok: 0, partial: 0, quiet: 1, warn: 2, bad: 3 };
 const names = (keys, map) => keys.map((k) => map[k] || k).join(', ');

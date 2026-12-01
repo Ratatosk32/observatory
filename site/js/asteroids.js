@@ -1,14 +1,15 @@
 import {
   $, C, DEG, BANDS, MON, ns, perf, pushPerf, pingLadder, cosmo, reduceMotion, mjdDate, fmtDate, fmtShort, dateMjd, nightMjd, fmtN, clamp, norm, esc,
   rng, seedOf, pencilLine, pencilCircle, hatch, sketchBar, setupCanvas, font, annotate, text, showTip, hideTip, setUrl,
-  onTheme, loadJson, withTokensOf,
+  onTheme, loadJson, withTokensOf, shell,
 } from './kit.js';
+import * as MET from './meteors.js';
 import { createSync } from './sync.js';
 import { register as registerData, refresh as refreshData, fmtBytes } from './datapanel.js';
 import * as SC from './showcase.js';
 import { sceneHtml, wireScene, openInstrument } from './scene.js';
 import { dockHtml, makeDock, fmtSpeed, dataLoop, LOOP_NOTE } from './dock.js';
-import { cardHead } from './cardhead.js';
+import { cardHead, provMark } from './cardhead.js';
 import { DUR, ease, tween, flightMs } from './motion.js';
 import { floorDrawn } from './curtain.js';
 
@@ -274,6 +275,7 @@ function planetAt(name, mjd) {
 function lowerBound(arr, x) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < x) lo = m + 1; else hi = m; } return lo; }
 
 const T0 = dateMjd(2026, 0, 1), T1 = dateMjd(2027, 11, 31);
+const met = { on: false, k: -1, t0: 0, key: '', cv: null, drawn: 0, of: 0, list: null };
 const state = {
   t: Math.floor(META.tmax) + 0.5, playing: false, speed: 15, viewR: 3.9, sel: null, hover: null,
   filter: null, pfilter: null, preset: 'all', yAxis: 'e', dLo: 0, dHi: 1000,
@@ -920,6 +922,7 @@ function drawMap(s) {
     if (front.size) drawLit(g, front, sc);
   } else if (lit.size) drawLit(g, lit, sc);
   drawPings(g, performance.now());
+  if (met.on && MET.M.ready) drawMeteoroids(g, s, sc, cx, cy, ex, ey);
 
   const sunR = Math.round(clamp(sc * 0.04, 3.5, 7.5) * 2) / 2, pf = clamp(sc / 100, 0.7, 1);
   drawSprite(g, 'Sun', cx, cy, sunR);
@@ -984,6 +987,84 @@ function drawMap(s) {
   heroTick();
 }
 
+
+function metLayer(s, sc, cx, cy) {
+  const key = `${s.w}x${s.h}|${sc.toFixed(4)}|${cx}|${cy}|${C.dark}|${met.k}`;
+  if (met.key === key && met.cv) return met.cv;
+  met.key = key;
+  const phone = s.w < 700, th = MET.threads(met.k, phone ? 200 : 600), dpr = Math.min(devicePixelRatio || 1, 2);
+  met.drawn = th.list.length; met.of = th.of; met.shower = th.shower;
+  const cv = met.cv || (met.cv = document.createElement('canvas'));
+  cv.width = Math.round(s.w * dpr); cv.height = Math.round(s.h * dpr);
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, s.w, s.h);
+  const X = (x, y) => [cx + x * sc, cy - y * sc], n = phone ? 120 : 240;
+  g.strokeStyle = C.dark ? getComputedStyle(document.documentElement).getPropertyValue('--meteor').trim() : C.ink2;
+  g.lineWidth = 1; g.globalAlpha = 0.07;
+  for (const j of th.list) {
+    const pts = MET.ellipse(MET.orbitOf(j), n, X);
+    g.beginPath(); g.moveTo(pts[0], pts[1]);
+    for (let i = 1; i <= n; i++) g.lineTo(pts[i * 2], pts[i * 2 + 1]);
+    g.stroke();
+  }
+  return cv;
+}
+function drawMeteoroids(g, s, sc, cx, cy, ex, ey) {
+  const now = performance.now(), age = reduceMotion ? 1e9 : now - met.t0;
+  const pSel = clamp((age - 300) / 600, 0, 1), pRest = clamp((age - 900) / 400, 0, 1);
+  g.save();
+  g.fillStyle = C.bg; g.globalAlpha = 0.55; g.fillRect(0, 0, s.w, s.h);
+  g.globalAlpha = pRest;
+  g.drawImage(metLayer(s, sc, cx, cy), 0, 0, s.w, s.h);
+  const X = (x, y) => [cx + x * sc, cy - y * sc];
+  const par = MET.parentOf(met.k >= 0 ? MET.showerOf(met.k) : met.shower);
+  if (par) {
+    const pts = MET.ellipse(par.el, 360, X);
+    const line = () => { g.beginPath(); g.moveTo(pts[0], pts[1]); for (let i = 1; i <= 360; i++) g.lineTo(pts[i * 2], pts[i * 2 + 1]); g.stroke(); };
+    g.globalAlpha = 0.9 * pRest; g.strokeStyle = C.bg; g.lineWidth = 4.5; line();
+    g.globalAlpha = pRest; g.strokeStyle = C.ink; g.lineWidth = 1.6; g.setLineDash([7, 5]); line(); g.setLineDash([]);
+    if (Math.abs(state.t - par.el[6]) < 730) {
+      const M0 = ((par.el[5] + 0.9856076686 / par.el[0] ** 1.5 * (state.t - par.el[6])) % 360 + 360) % 360, xy = X(...MET.orbitPoint(par.el, solveE(M0 * DEG, par.el[1])));
+      g.fillStyle = C.ink; g.beginPath(); g.arc(xy[0], xy[1], 3.5, 0, 6.2832); g.fill();
+      text(g, par.label, xy[0] + 10, xy[1] + 4, { size: 13, weight: 600, color: C.ink, halo: true });
+      text(g, `parent of the ${met.shower ? met.shower.name : 'shower'}`, xy[0] + 10, xy[1] + 19, { size: 11, color: C.ink2, halo: true });
+      labelBoxes.push([xy[0] + 8, xy[1] - 10, xy[0] + 200, xy[1] + 23]);
+    }
+  }
+  if (met.k >= 0 && !MET.orbitOpen(met.k)) {
+    const n = 720, pts = MET.ellipse(MET.orbitOf(met.k), n, X);
+    let m0 = 0, bd = Infinity;
+    for (let i = 0; i < n; i++) { const d = (pts[i * 2] - ex) ** 2 + (pts[i * 2 + 1] - ey) ** 2; if (d < bd) { bd = d; m0 = i; } }
+    const gold = C.dark ? C.gold : C.goldInk, steps = Math.round(n * pSel);
+    g.globalAlpha = 1; g.strokeStyle = gold; g.lineWidth = 2.2; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(pts[m0 * 2], pts[m0 * 2 + 1]);
+    for (let i = 1; i <= steps; i++) { const j = ((m0 - i) % n + n) % n; g.lineTo(pts[j * 2], pts[j * 2 + 1]); }
+    g.stroke();
+    if (pSel >= 1) {
+      const a = ((m0 - 60) % n + n) % n, b = ((m0 - 58) % n + n) % n, ang = Math.atan2(pts[b * 2 + 1] - pts[a * 2 + 1], pts[b * 2] - pts[a * 2]);
+      g.save(); g.translate(pts[b * 2], pts[b * 2 + 1]); g.rotate(ang); g.fillStyle = gold; g.beginPath(); g.moveTo(5, 0); g.lineTo(-4, -4); g.lineTo(-4, 4); g.closePath(); g.fill(); g.restore();
+    }
+    g.lineWidth = 2; g.beginPath(); g.arc(ex, ey, 9, 0, 6.2832); g.stroke();
+    const T = MET.utcOf(met.k), right = ex < s.w * 0.6, lx = ex + (right ? 16 : -16);
+    annotate(g, 'This grain’s orbit', lx, ey - 30, { size: 17, color: C.ink, align: right ? 'left' : 'right' });
+    text(g, `met Earth ${MET.dayOf(T)} ${MET.hhmm(T)} UTC and burned up`, lx, ey - 14, { size: 11.5, color: C.ink2, align: right ? 'left' : 'right', halo: true });
+  }
+  g.restore();
+  if (age < 1400) requestAnimationFrame(() => mapS.draw(mapS));
+}
+function metOff() { met.on = false; met.k = -1; met.key = ''; }
+function arrive(k) {
+  MET.load().then(() => {
+    met.on = true; met.k = k; met.key = ''; met.t0 = performance.now();
+    state.preset = 'met';
+    pnav.querySelectorAll('.btn').forEach((x) => { x.classList.toggle('on', x.dataset.preset === 'met'); x.setAttribute('aria-pressed', String(x.dataset.preset === 'met')); });
+    if (state.sel) { state.sel = null; $('#search').value = ''; $('#clear').hidden = true; }
+    state.t = clamp(k >= 0 ? MET.mjdOf(k) : MET.mjdOf(0), T0, T1);
+    syncTime();
+    flyZoom(2.6);
+    renderCard(); redrawAll();
+  }, () => {});
+}
 
 function syncTime() {
   dock.update(true);
@@ -1649,6 +1730,14 @@ function renderCardInner() {
   const card = $('#cardBody');
   cardPlots = [];
   const o = state.sel;
+  if (!o && met.on && MET.M.ready) {
+    hero.s = null; hero.o = null;
+    if (met.k >= 0) card.innerHTML = MET.orbitCardHtml(met.k, { provMark, drawn: met.drawn || 600 });
+    else card.innerHTML = MET.presetCardHtml(C.dark ? C.gold : C.goldInk);
+    card.querySelectorAll('[data-trail]').forEach((b) => b.addEventListener('click', () => { MET.handoff.toTrail = +b.dataset.trail; shell.setMode('earth'); }));
+    card.querySelectorAll('[data-metk]').forEach((b) => b.addEventListener('click', () => { met.k = +b.dataset.metk; met.key = ''; met.t0 = performance.now(); state.t = clamp(MET.mjdOf(met.k), T0, T1); syncTime(); renderCard(); redrawAll(); }));
+    return;
+  }
   if (!o) {
     hero.s = null; hero.o = null;
     const c = META.classes;
@@ -1751,11 +1840,13 @@ const PRESETS = [
   { id: 'hil', label: 'Hildas', run: () => { state.pfilter = (o) => o.cls === 'HIL'; select(null); flyZoom(6.2); } },
   { id: 'tro', label: 'Jupiter Trojans', run: () => { state.pfilter = (o) => o.cls === 'TRO'; select(null); flyZoom(6.2); } },
   { id: 'kirk', label: 'Edges of the 3:1 gap', run: () => { state.pfilter = (o) => o.a > 2.4 && o.a < 2.6; select(null); flyZoom(3.2); } },
+  { id: 'met', label: 'Last night’s meteoroids', run: () => { state.pfilter = null; select(null); arrive(-1); } },
 ];
 const pnav = $('#presets');
 function runPreset(id) {
   const p = PRESETS.find((x) => x.id === id);
   state.preset = id;
+  if (id !== 'met') metOff();
   pnav.querySelectorAll('.btn').forEach((x) => { x.classList.toggle('on', x.dataset.preset === id); x.setAttribute('aria-pressed', String(x.dataset.preset === id)); });
   p.run(); applyFilters(); legendMap(); renderCard(); redrawAll();
 }
@@ -1905,6 +1996,7 @@ export function show(params) {
   setTimeout(() => { elS.draw(elS); colS.draw(colS); cadS.draw(cadS); cardPlots.forEach((p) => p.draw(p)); }, 0);
   $('#search').value = state.sel ? state.sel.name : '';
   if (params && !reduceMotion && params.has('play')) setPlaying(true);
+  if (MET.handoff.toOrbit >= 0) { const k = MET.handoff.toOrbit; MET.handoff.toOrbit = -1; arrive(k); }
 }
 export function hide() { setPlaying(false); }
 ns.asteroids = { rebuild, get meta() { return META; }, get state() { return state; }, byName: (n) => byName.get(norm(n)), runPreset, select, get labels() { return [{ el: $('#map'), boxes: [...plateBoxes, ...labelBoxes] }]; } };

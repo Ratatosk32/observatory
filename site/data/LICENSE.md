@@ -10,6 +10,7 @@ The JSON files in this folder are derived data, built by the scripts in `scripts
 | `earth-lights-4096.jpg`, `earth-lights-2048.jpg` | NASA Black Marble 2016 via NASA GIBS | Public domain; credit NASA Earth Observatory / NOAA NGDC, Suomi NPP VIIRS (Román et al. 2018), via NASA GIBS. |
 | `earth-land-2048.png` | Natural Earth 1:50m land | Public domain. |
 | `earth.json`, `earth-lightning.json`, `earth-tiles/`, `earth-aurora.json` | GOES-R GLM via NOAA Open Data Dissemination; MTG-I1 Lightning Imager via EUMETSAT; NOAA SWPC products | GLM and SWPC: US Government open data, credit NOAA. Lightning Imager: EUMETSAT Core data under CC BY 4.0, "Contains modified EUMETSAT Meteosat data 2026". The derived files are shared under CC BY 4.0. |
+| `meteors.json` | Global Meteor Network trajectory summaries; IAU Meteor Data Center shower list; JPL SBDB parent orbits | GMN data under CC BY 4.0 (Vida et al. 2021, MNRAS 506, 5046); the derived file is shared under CC BY 4.0. SBDB elements are public domain. |
 | `stars-tiles.json` | Gaia DR3 density tiles; IAU Catalog of Star Names (WGSN, E. Mamajek) | Gaia tiles: CC BY-SA 3.0 IGO. Star names: CC BY. |
 
 Gaia acknowledgement: "This work has made use of data from the European Space Agency (ESA) mission Gaia (https://www.cosmos.esa.int/gaia), processed by the Gaia Data Processing and Analysis Consortium (DPAC, https://www.cosmos.esa.int/web/gaia/dpac/consortium). Funding for the DPAC has been provided by national institutions, in particular the institutions participating in the Gaia Multilateral Agreement."

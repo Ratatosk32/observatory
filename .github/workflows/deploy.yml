@@ -75,6 +75,11 @@ jobs:
           METSAT_KEY: ${{ secrets.METSAT_KEY }}
           METSAT_SECRET: ${{ secrets.METSAT_SECRET }}
         run: python -I scripts/build_atmos.py --minutes 5 || { rm -rf site/data/atmos-tops.tmp; exit 1; }
+      - name: Last night's meteors from the Global Meteor Network
+        id: meteors
+        timeout-minutes: 3
+        continue-on-error: true
+        run: python -I scripts/build_meteors.py --out site/data/meteors.json || { rm -f site/data/meteors.json.tmp; git checkout -- site/data/meteors.json; exit 1; }
       - name: Keep the committed file for any mode whose refresh broke it
         if: always()
         run: |
@@ -98,6 +103,7 @@ jobs:
           STEP_TONIGHT: ${{ steps.tonight.outcome }}
           STEP_EARTH: ${{ steps.earth.outcome }}
           STEP_ATMOS: ${{ steps.atmos.outcome }}
+          STEP_METEORS: ${{ steps.meteors.outcome }}
         run: python -I scripts/build_health.py --fallbacks "$RUNNER_TEMP/fallbacks.txt" || git checkout -- site/data/health.json
       - name: Write the Above you brief and the cross-floor name index
         if: always()

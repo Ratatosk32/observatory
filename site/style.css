@@ -73,6 +73,7 @@
   --ember: #b9a9ff;
   --sprite: #ff4a3a;
   --sprite-tail: #aa78ff;
+  --meteor: #e6f3ff;
   --live: #86d9ae;
   --cmb-cool: #1a244d;
   --cmb-warm: #8c543d;
@@ -177,6 +178,7 @@
   --ember: #5446a8;
   --sprite: #b23a48;
   --sprite-tail: #5446a8;
+  --meteor: #ffffff;
   --live: #2c7656;
   --cmb-cool: var(--bar2);
   --cmb-warm: #8a6418;
@@ -766,6 +768,13 @@ ul.watch small { display: block; color: var(--ink3); font-size: var(--t-small); 
 .prov.nightly { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--ink3); }
 .prov.model { color: var(--gold-ink); font-size: var(--t-micro); line-height: 1; }
 .legend .sw.hatchsw { background: repeating-linear-gradient(135deg, var(--ink2) 0 1px, transparent 1px 3px); }
+.legend .sw.dotsw { background: radial-gradient(circle, var(--ink2) 0.7px, transparent 0.9px) 0 0 / 4px 4px; }
+.met-why { margin: 10px 0 4px; padding-left: 18px; font-size: var(--t-small); color: var(--ink2); line-height: 1.45; }
+.met-why li { margin: 2px 0; }
+.met-cmp { width: 100%; border-collapse: collapse; margin: 6px 0 14px; font-size: var(--t-body); font-variant-numeric: tabular-nums; }
+.met-cmp th { font-size: var(--t-micro); font-weight: 400; color: var(--ink3); text-align: right; padding: 0 0 4px 8px; }
+.met-cmp td { text-align: right; padding: 2px 0 2px 8px; }
+.met-cmp td:first-child, .met-cmp th:first-child { text-align: left; color: var(--ink3); padding-left: 0; white-space: nowrap; }
 @media (max-width: 600px) {
   #earthGl { aspect-ratio: 9 / 10; }
   #eStrip { height: 224px; }
@@ -813,6 +822,7 @@ h1 .arw { color: var(--gold-ink); }
 .ladder .fl { stroke: var(--ink2); opacity: 0.5; stroke-width: 2; fill: none; }
 :root[data-theme="light"] .ladder .fl { opacity: 0.6; }
 .ladder .fl.lit { stroke: var(--lad-gold); opacity: 0; }
+.ladder .fl.gold { stroke: var(--lad-gold); opacity: 1; stroke-width: 3; }
 .ladder .h7 { stroke: var(--ink3); opacity: 0.35; stroke-width: 1; }
 .ladder .lm { fill: var(--ink3); }
 .ladder .lead { stroke: var(--ink3); opacity: 0.35; stroke-width: 1; fill: none; }

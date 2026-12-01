@@ -13,7 +13,7 @@ ANTARES = 'https://api.antares.noirlab.edu/v1/loci'
 UA = 'observatory-data-refresh'
 MJD0 = datetime.date(1858, 11, 17)
 HISTORY_DAYS = 60
-STEPS = ['stars', 'asteroids', 'dm', 'showcase', 'tonight', 'earth', 'atmos']
+STEPS = ['stars', 'asteroids', 'dm', 'showcase', 'tonight', 'earth', 'atmos', 'meteors']
 ATMOS = [('clouds', 'atmos-clouds.json'), ('ozone', 'atmos-ozone.json'), ('cyclones', 'atmos-cyclones.json'), ('wind', 'atmos-wind.json'), ('flow', 'atmos-flow.json')]
 
 
@@ -189,7 +189,7 @@ def main():
     if args.fallbacks and os.path.exists(args.fallbacks):
         with open(args.fallbacks, encoding='utf-8') as f:
             fallbacks = {os.path.basename(x.strip()) for x in f if x.strip()}
-    for k, name in (('stars', 'stars.json'), ('asteroids', 'asteroids.json'), ('dm', 'cmb.json'), ('showcase', 'showcase.json'), ('tonight', 'tonight.json'), ('earth', 'earth.json'), ('atmos', 'atmos-ozone.json'), ('atmos', 'atmos-clouds.json'), ('atmos', 'atmos-cyclones.json'), ('atmos', 'atmos-wind.json'), ('atmos', 'atmos-flow.json')):
+    for k, name in (('stars', 'stars.json'), ('asteroids', 'asteroids.json'), ('dm', 'cmb.json'), ('showcase', 'showcase.json'), ('tonight', 'tonight.json'), ('earth', 'earth.json'), ('atmos', 'atmos-ozone.json'), ('atmos', 'atmos-clouds.json'), ('atmos', 'atmos-cyclones.json'), ('atmos', 'atmos-wind.json'), ('atmos', 'atmos-flow.json'), ('meteors', 'meteors.json')):
         if name in fallbacks:
             steps[k] = 'fallback'
 
