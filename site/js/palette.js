@@ -189,10 +189,9 @@ function actions() {
     { id: 'earth:clouds', label: 'Clouds from five weather satellites', kw: 'clouds satellite infrared layer weather', m: 'earth', run: floorClick('earth', '#eClouds') },
     { id: 'earth:live', label: 'Live space weather and aurora', kw: 'live now real time aurora solar wind swpc', kbd: ['L'], m: 'earth', run: floorClick('earth', '#eLive') },
   );
-  const legend = $('#sLegend');
-  const fams = legend ? [...legend.querySelectorAll('[data-g]')] : [];
-  if (fams.length) for (const b of fams) { const name = b.textContent.trim().replace(/\s[\d,]+$/, ''); out.push({ id: 'stars:fam:' + b.dataset.g, label: `Show or hide ${name}`, kw: 'family filter legend toggle', m: 'stars', run: floorClick('stars', `#sLegend [data-g="${b.dataset.g}"]`, true) }); }
-  else out.push({ id: 'stars:fams', label: 'Filter the stars by family', kw: 'family filter legend pulsating explosions black holes', m: 'stars', run: floorFocus('stars', '#sLegend', '#sLegend [data-g]') });
+  const fams = [...document.querySelectorAll('#starsLayers [data-layer^="g"]')];
+  if (fams.length) for (const b of fams) { const g = b.dataset.layer.slice(1); out.push({ id: 'stars:fam:' + g, label: `Show or hide ${b.querySelector('b').textContent.trim()}`, kw: 'family filter layer toggle', m: 'stars', run: floorClick('stars', `#starsLayers [data-layer="g${g}"]`) }); }
+  else out.push({ id: 'stars:fams', label: 'Filter the stars by family', kw: 'family filter layers pulsating explosions black holes', m: 'stars', run: floorClick('stars', '#starsLayers .lhead') });
   const cls = [...document.querySelectorAll('#asteroidsLayers .lrow.fam')];
   if (cls.length) for (const b of cls) { const name = b.querySelector('b').textContent.trim(); out.push({ id: 'ast:cls:' + b.dataset.layer, label: `Show or hide asteroids: ${name}`, kw: 'orbit class family filter layer toggle', m: 'asteroids', run: floorClick('asteroids', `#asteroidsLayers [data-layer="${b.dataset.layer}"]`) }); }
   else out.push({ id: 'ast:classes', label: 'Filter the asteroids by orbit family', kw: 'orbit class family filter layers neo hungaria hilda trojan', m: 'asteroids', run: floorClick('asteroids', '#asteroidsLayers .lhead') });

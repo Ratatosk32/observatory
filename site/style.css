@@ -1352,6 +1352,14 @@ body.zen .scene > .card { overflow: hidden; padding: 0; border: 0; }
 .proj-switch { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 3; }
 .drawer-open > .map-wrap > .proj-switch, body.zen .proj-switch { opacity: 0; pointer-events: none; }
 body.idle .proj-switch { opacity: 0.28; }
+body.idle .hud .proj-switch { opacity: 1; }
+.hud-l > .proj-switch { padding: 2px; }
+@media (min-width: 700px) and (max-height: 520px) { .sc-stage .hud-l > .proj-switch > button { height: 34px; } }
+.s-sky > .map-wrap.row-k .hb-k { display: none; }
+.s-sky > .map-wrap.row-i :is(.hb-inst, .hb-stories) .hb-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.s-sky > .map-wrap.row-i .hud .btn:is(.hb-inst, .hb-stories) { padding: 0; width: var(--bh); border-radius: 50%; }
+.s-hr .map-wrap > .lzoom { position: absolute; right: 8px; top: 8px; bottom: auto; z-index: 2; flex-direction: row; }
+#sNuWd[aria-pressed="false"] { border-style: dashed; color: var(--ink3); }
 @media (max-width: 699.98px) {
   .sc-stage .proj-tall #sky { height: auto; aspect-ratio: 4 / 5; }
   .proj-switch { left: 6px; bottom: 6px; padding: 2px; transform: none; }
