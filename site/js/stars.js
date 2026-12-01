@@ -366,7 +366,7 @@ function hudSafe(s) {
   const cr = s.cv.getBoundingClientRect();
   if (!cr.width) return [];
   const wrap = s.cv.parentElement, phone = phoneQ.matches;
-  const safe = [...wrap.querySelectorAll('.hud .btn, .hud .pill-host > *, .proj-switch' + (phone ? ', .lzoom' : ''))].filter((e) => e.getClientRects().length).map((e) => {
+  const safe = [...wrap.querySelectorAll('.hud .btn, .hud .pill-host > *, .proj-switch, .lzoom')].filter((e) => e.getClientRects().length).map((e) => {
     const b = e.getBoundingClientRect();
     return [b.left - cr.left - 4, b.top - cr.top - 4, b.right - cr.left + 4, b.bottom - cr.top + 4];
   });
