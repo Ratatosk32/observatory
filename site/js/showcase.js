@@ -80,7 +80,8 @@ export function stepWeights(W, now) {
   return moving;
 }
 
-const NUM = /\d[\d,.]*\d|\d/g;
+const NUM = /\d{1,2}(?::\d{2})+|\d[\d,.]*\d|\d/g;
+const isTime = (n) => n.includes(':');
 function tickNum(el, str, first = false) {
   const dec = (str.split('.')[1] || '').length, v = parseFloat(str.replace(/,/g, ''));
   ticker(el, v, { first, format: (x) => (dec ? x.toFixed(dec) : K.fmtN(Math.round(x))) });
@@ -97,10 +98,10 @@ export function makePill(host, { onToggle, onBack }) {
   let tpl = '';
   const apply = (t, b, m, plain) => {
     if (plain) { txt.textContent = t; tpl = ''; btn.textContent = b; mode = m; lastSet = performance.now(); return; }
-    const nums = t.match(NUM) || [], shape = t.replace(NUM, '#'), cells = txt.querySelectorAll('b');
+    const nums = (t.match(NUM) || []).filter((n) => !isTime(n)), shape = t.replace(NUM, (n) => (isTime(n) ? n : '#')), cells = txt.querySelectorAll('b');
     if (shape === tpl && cells.length === nums.length) nums.forEach((n, k) => tickNum(cells[k], n));
     else {
-      txt.innerHTML = K.esc(t).replace(NUM, (n) => `<b>${n}</b>`);
+      txt.innerHTML = K.esc(t).replace(NUM, (n) => (isTime(n) ? n : `<b>${n}</b>`));
       txt.querySelectorAll('b').forEach((c, k) => tickNum(c, nums[k], true));
     }
     tpl = shape; btn.textContent = b; mode = m; lastSet = performance.now();

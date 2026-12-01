@@ -927,7 +927,13 @@ function wireSkyZoom() {
   });
 }
 
-const LAD = { L: 16, top: 54, bot: 40, pileW: 0.13 };
+const LAD = { L: 16, top: 54, bot: 54, pileW: 0.13 };
+const GALACTIC_LY = ['3 yr', '33 yr', '330 yr', '3,300 yr', '33,000 yr', '330,000 yr'];
+function travelLabel(dcd) {
+  if (dcd < GALACTIC_LY.length) return GALACTIC_LY[dcd];
+  const gyr = K.cosmo.lookbackGyr(K.cosmo.zOfLumDistPc(10 ** dcd));
+  return gyr >= 1 ? `${+gyr.toPrecision(2)} Gyr` : `${+(gyr * 1000).toPrecision(2)} Myr`;
+}
 function ladFrame(s) {
   const pileW = Math.max(70, s.w * LAD.pileW), R = s.w - pileW - 16;
   const laneH = (s.h - LAD.top - LAD.bot) / GROUPS.length;
@@ -951,14 +957,14 @@ function drawLadder(s) {
       const x = f.X(10 ** dcd);
       pencilLine(g, x, LAD.top, x, axisY, { color: C().grid, passes: 1 });
       const lbs = ['1 pc', '10 pc', '100 pc', '1 kpc', '10 kpc', '100 kpc', '1 Mpc', '10 Mpc', '100 Mpc', '1 Gpc', '10 Gpc'];
-      const lys = ['3 yr', '33 yr', '330 yr', '3,300 yr', '33,000 yr', '330,000 yr', '3.3 Myr', '33 Myr', '330 Myr', '3.3 Gyr', '33 Gyr'];
       const every = s.w < 600 ? 3 : 1;
       if (dcd % every === 0) {
         text(g, lbs[dcd], x, axisY + 15, { size: 11.5, weight: 500, color: C().ink2, align: dcd === 0 ? 'left' : 'center' });
-        if (s.w >= 600 || dcd % 3 === 0) text(g, lys[dcd], x, axisY + 30, { size: 10.5, color: C().ink3, align: dcd === 0 ? 'left' : 'center' });
+        if (s.w >= 600 || dcd % 3 === 0) text(g, travelLabel(dcd), x, axisY + 30, { size: 10.5, color: C().ink3, align: dcd === 0 ? 'left' : 'center' });
       }
     }
     pencilLine(g, LAD.L, axisY, f.R, axisY, { color: C().goldSoft, width: 1.2 });
+    text(g, s.w < 600 ? 'luminosity distance · light-travel time' : 'luminosity distance · below it, how long the light travelled', (LAD.L + f.R) / 2, axisY + 46, { size: 10.5, color: C().ink3, align: 'center' });
     let row = 0, lastX = -1e9;
     for (const lm of S.meta.landmarks) {
       const x = f.X(lm.pc);

@@ -90,8 +90,37 @@ function neutrinos(h) {
   return { html: `<dt>Neutrino alerts (IceCube via GCN)</dt><dd>${v}</dd>`, level: nu.tableLagging ? 'warn' : 'ok' };
 }
 
-async function load() {
+const EARTH_STEPS = ['earth', 'atmos', 'meteors'];
+function earthLine(h, ea) {
+  const v = h.verdict || {}, failed = v.code === 'pipeline' ? (v.failed || []).filter((k) => EARTH_STEPS.includes(k)) : [];
+  if (failed.length) return `The last nightly refresh failed for <b>${esc(names(failed, STEP_NAMES))}</b>. Those parts show the data from the run before.`;
+  if (!ea.html) return 'The last check carried no report on Earth’s feeds.';
+  const to = hm(h.earth.window && h.earth.window[1]), span = to ? `the 24 h to <b>${esc(to)} UTC</b>` : 'the last 24 h';
+  return ea.level === 'ok'
+    ? `Lightning for ${span} is in. Space weather and the aurora model are read live in your browser.`
+    : `Lightning for ${span} is incomplete; the rows below say what is missing.`;
+}
+
+let report = null;
+function render() {
   const box = $('#health'), dot = $('#hDot');
+  if (!box || !report) return;
+  const { h, stale, ea, nu } = report, floor = document.body.dataset.mode, onEarth = floor === 'earth';
+  const v = h.verdict, earthFailed = v.code === 'pipeline' && (v.failed || []).some((k) => EARTH_STEPS.includes(k));
+  const rubin = (lead) => `<p class="hl">${headline(h)}${lead ? stale : ''}</p>${spark(h)}<dl>${rows(h)}${nu.html}</dl>`;
+  const earthPart = (lead) => (lead || ea.html ? `<p class="hl">${earthLine(h, ea)}${lead ? stale : ''}</p>${ea.html ? `<dl>${ea.html}</dl>` : ''}` : '');
+  const first = onEarth ? earthPart(true) : rubin(true), rest = onEarth ? rubin(false) : earthPart(false);
+  box.innerHTML = `<h3>Data health</h3>${first}${rest ? `<h3 class="oth">Other floors</h3>${rest}` : ''}`;
+  box.hidden = false;
+  const worst = (...levels) => levels.reduce((a, b) => ((LEVELS[b] || 0) > (LEVELS[a] || 0) ? b : a), 'ok');
+  const own = onEarth ? worst(ea.level, earthFailed ? v.level : 'ok') : worst(v.level, floor === 'stars' ? nu.level : 'ok');
+  dot.dataset.level = worst(own, stale ? 'warn' : 'ok');
+  dot.title = box.querySelector('.hl').textContent;
+  dot.hidden = false;
+}
+
+async function load() {
+  const box = $('#health');
   if (!box) return;
   let h;
   try {
@@ -104,15 +133,9 @@ async function load() {
   if (!h || !h.verdict || !h.history) return;
   const age = (Date.now() - Date.parse(h.checked.replace('Z', ':00Z'))) / 36e5;
   const stale = age > 36 ? ` <span class="bad">The last check was ${plural(Math.round(age / 24), 'day', 'days')} ago; the nightly refresh may not have run.</span>` : '';
-  const ea = earth(h), nu = neutrinos(h);
-  if ((LEVELS[nu.level] || 0) > (LEVELS[ea.level] || 0)) ea.level = nu.level;
-  box.innerHTML = `<h3>Data health</h3><p class="hl">${headline(h)}${stale}</p>${spark(h)}<dl>${rows(h)}${ea.html}${nu.html}</dl>`;
-  box.hidden = false;
-  const base = stale ? 'warn' : h.verdict.level;
-  const level = (LEVELS[ea.level] || 0) > (LEVELS[base] || 0) ? ea.level : base;
-  dot.dataset.level = level;
-  dot.title = box.querySelector('.hl').textContent;
-  dot.hidden = false;
+  report = { h, stale, ea: earth(h), nu: neutrinos(h) };
+  render();
+  new MutationObserver(render).observe(document.body, { attributes: true, attributeFilter: ['data-mode'] });
 }
 
 load();

@@ -769,6 +769,13 @@ function drawElves(g, x, y, dir, um, z, age, r, dk) {
   g.globalAlpha = alpha * (dk ? 0.9 : 0.8); g.lineWidth = 1.5; g.stroke();
 }
 
+function stormLabels(list) {
+  const where = (s, d) => `${Math.abs(s.lat).toFixed(d)}° ${s.lat >= 0 ? 'N' : 'S'}, ${Math.abs(s.lon).toFixed(d)}° ${s.lon >= 0 ? 'E' : 'W'}`;
+  const twins = (labels) => labels.map((x) => labels.filter((y) => y === x).length > 1);
+  let labels = list.map((s) => CELLS[s.i].name);
+  for (const d of [0, 1, 2]) { const dup = twins(labels); labels = labels.map((x, k) => (dup[k] ? `${CELLS[list[k].i].name}, ${where(list[k], d)}` : x)); }
+  return labels;
+}
 function stormsAt(h) {
   const out = [];
   CELLS.forEach((c, i) => { const tr = c.track.find((r) => r[0] === h); if (tr) out.push({ i, lat: tr[1], lon: tr[2], n: tr[3] }); });
@@ -1467,7 +1474,7 @@ function hover(p, e) {
   if (cy) { const c = cycById(cy.key), n = c && AT.cycAt(c, cycTime()); cv.classList.add('hot'); if (c) K.showTip(`<b>${esc(c.name)}</b><br>${esc(AT.BASIN[c.basin] || '')}${n && n.kt != null ? ` · ${AT.CAT_SHORT[n.cat]}, ${Math.round(n.kt * AT.KT_KMH)} km/h` : ''}`, e.clientX, e.clientY); return; }
   const mk = !s && metOn() ? MET.pick(p[0], p[1], false) : -1;
   if (mk >= 0) { cv.classList.add('hot'); K.showTip(MET.tipHtml(mk), e.clientX, e.clientY); return; }
-  if (s) { const c = CELLS[s.i]; K.showTip(`<b>${esc(c.name)}</b><br>~${fmtN(s.n)} flashes in this hour · ${SAT_LABEL[c.sat] || c.sat}`, e.clientX, e.clientY); return; }
+  if (s) { const c = CELLS[s.i]; K.showTip(`<b>${esc(c.name)}</b><br>~${fmtN(Math.round(s.n))} flashes in this hour · ${SAT_LABEL[c.sat] || c.sat}`, e.clientX, e.clientY); return; }
   if (cap) { K.showTip(`<b>${cap > 0 ? 'Northern' : 'Southern'} aurora oval</b><br>Seen from above the pole, noon at top. Click to fly there.`, e.clientX, e.clientY); return; }
   const ll = invert(p[0], p[1]);
   if (!ll) { K.hideTip(); return; }
@@ -1627,7 +1634,7 @@ function cardRightNow() {
     <dl class="efacts">${facts.map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')}</dl>
     ${metOn() && MET.featured() ? MET.rightNowHtml(readSite(), C().dark ? C().gold : C().goldInk) : ''}
     ${storms.length ? `<h4>Busiest storms, ${hhmm(T0 + h * 3600)} UTC</h4>
-    <ul class="hooks">${storms.map((s) => { const c = CELLS[s.i]; return `<li><button type="button" data-storm="${s.i}"><span class="sw" style="background:${tokens.ember}"></span><b>${esc(c.name)}</b>${SC.chipsHtml([`~${fmtN(s.n)} flashes/h`, SAT_LABEL[c.sat] || c.sat, ...(c.areaMax >= 1000 ? ['Big flashes'] : c.sea > 0.6 ? ['Over the ocean'] : [])])}</button></li>`; }).join('')}</ul>` : st.live ? `<p class="note">No lightning after ${hhmm(T1)} UTC; it arrives with tonight's update.</p>` : ''}
+    <ul class="hooks">${storms.map((s, k) => { const c = CELLS[s.i]; return `<li><button type="button" data-storm="${s.i}"><span class="sw" style="background:${tokens.ember}"></span><b>${esc(stormLabels(storms)[k])}</b>${SC.chipsHtml([`~${fmtN(s.n)} flashes/h`, SAT_LABEL[c.sat] || c.sat, ...(c.areaMax >= 1000 ? ['Big flashes'] : c.sea > 0.6 ? ['Over the ocean'] : [])])}</button></li>`; }).join('')}</ul>` : st.live ? `<p class="note">No lightning after ${hhmm(T1)} UTC; it arrives with tonight's update.</p>` : ''}
     ${metOn() && !MET.featured() ? MET.rightNowHtml(readSite(), C().dark ? C().gold : C().goldInk) : ''}
     ${atmosHooks()}
     <h4>Who is watching for lightning</h4>
@@ -1997,7 +2004,7 @@ function drawRate(s, c) {
   g.clearRect(0, 0, s.w, s.h);
   if (!c || !s.w) return;
   const r = c.r10, n = r.length, t0 = T0 + c.h0 * 3600, f = heroFrame(s, t0, t0 + n * 600), pk = Math.max(1, ...r), top = niceTop(pk);
-  heroAxes(g, s, f, fmtN(top), '');
+  heroAxes(g, s, f, top >= 10000 ? `${fmtN(top / 1000)}k` : fmtN(top), '');
   const tc = st.live ? T1 : st.t, bw = f.W / n;
   g.fillStyle = tokens.ember;
   for (let i = 0; i < n; i++) {
@@ -2009,9 +2016,19 @@ function drawRate(s, c) {
   g.globalAlpha = 1;
   const ip = r.indexOf(pk), px = f.L + (ip + 0.5) * bw, py = f.y(pk / top);
   const left = px < f.L + f.W * 0.55;
-  text(g, `peak ${fmtN(pk)} at ${hhmm(t0 + ip * 600)}`, px + (left ? 6 : -6), Math.max(f.T + 9, py + 9), { size: 10.5, weight: 600, color: C().ink2, align: left ? 'left' : 'right', halo: true });
-  const ct = TOPS[CELLS.indexOf(c)];
-  if (ct && ct.hours.length) {
+  const ct = TOPS[CELLS.indexOf(c)], hasTops = !!(ct && ct.hours.length);
+  const taken = [];
+  const boxOf = (str, x, y, align) => { g.font = K.font(10.5, 600); const w = g.measureText(str).width, l = align === 'left' ? x : x - w; return { l: l - 3, r: l + w + 3, t: y - 11, b: y + 4 }; };
+  const hits = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+  const label = (str, spots, color) => {
+    const [x, y, align] = spots.find((p) => { const b = boxOf(str, ...p); return b.l >= f.L - 3 && b.r <= s.w && b.b <= f.y(0) + 4 && !taken.some((o) => hits(b, o)); }) || spots[0];
+    text(g, str, x, y, { size: 10.5, weight: 600, color, align, halo: true });
+    taken.push(boxOf(str, x, y, align));
+  };
+  if (hasTops) taken.push(boxOf('20 km', f.L + f.W, f.T + 9, 'right'));
+  const pky = Math.max(f.T + 9, py + 9);
+  label(`peak ${fmtN(pk)} at ${hhmm(t0 + ip * 600)}`, [[px + (left ? 6 : -6), pky, left ? 'left' : 'right'], [px + (left ? -6 : 6), pky, left ? 'right' : 'left'], [px + (left ? 6 : -6), pky + 15, left ? 'left' : 'right']], C().ink2);
+  if (hasTops) {
     const lo = 8, hi = 20, yk = (km) => f.y(clamp((km - lo) / (hi - lo), 0, 1)), cc = C();
     const pts = ct.hours.map(([h, km]) => [f.x(T0 + (h + 0.5) * 3600), yk(km), km]).filter(([x]) => x >= f.L - 1 && x <= f.L + f.W + 1);
     g.strokeStyle = cc.ink; g.fillStyle = cc.ink; g.lineWidth = 1.4; g.globalAlpha = 0.85; g.beginPath();
@@ -2021,7 +2038,10 @@ function drawRate(s, c) {
     g.globalAlpha = 1;
     text(g, `${hi} km`, f.L + f.W, f.T + 9, { size: 10.5, color: cc.ink3, align: 'right', halo: true });
     const best = pts.reduce((a, b) => (b[2] > a[2] ? b : a), pts[0]);
-    if (best) text(g, `top ${best[2].toFixed(1)} km`, best[0] + (best[0] < f.L + f.W * 0.6 ? 6 : -6), best[1] - 6, { size: 10.5, weight: 600, color: cc.ink, align: best[0] < f.L + f.W * 0.6 ? 'left' : 'right', halo: true });
+    if (best) {
+      const tl = best[0] < f.L + f.W * 0.6, a = tl ? 'left' : 'right', b = tl ? 'right' : 'left', xa = best[0] + (tl ? 6 : -6), xb = best[0] + (tl ? -6 : 6), up = Math.max(f.T + 9, best[1] - 6), down = best[1] + 15;
+      label(`top ${best[2].toFixed(1)} km`, [[xa, up, a], [xb, up, b], [xa, down, a], [xb, down, b], [xa, down + 14, a], [xb, down + 14, b], [xa, up - 14, a], [xb, up - 14, b]], cc.ink);
+    }
   }
   heroCursor(g, f, tc);
 }
@@ -2608,7 +2628,7 @@ async function enter(objId) {
     layout(); makeBasis(); stripS.resize(); renderCard(); scalesRow(); syncTime();
     if (nuGo >= 0 && NUm.alertOf(nuGo)) { startNu(nuGo); redraw(); return; }
     if (params.has('live')) setLive(true);
-    else if (!K.reduceMotion && (params.has('play') || (!tp && !objId && !params.has('pause')))) setPlay(true);
+    else if (!K.reduceMotion && params.has('play')) setPlay(true);
     redraw();
   });
   if (live.enabled) live.start();

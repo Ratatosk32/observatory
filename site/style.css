@@ -464,6 +464,7 @@ canvas { display: block; width: 100%; touch-action: none; }
 .hdot[data-level=bad] { background: var(--accent); }
 .sheet .health { margin: 0 0 14px; padding: 0 0 12px; border-bottom: 1px solid var(--line-2); }
 .sheet .health h3 { margin: 0 0 4px; font-size: var(--t-small); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink3); }
+.sheet .health h3.oth { margin-top: 14px; }
 .sheet .health .hl { margin: 0 0 8px; font-size: var(--t-body); line-height: 1.45; color: var(--ink2); }
 .sheet .health .hl b { color: var(--gold-ink); font-weight: 600; }
 .sheet .health a { color: var(--gold-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; white-space: nowrap; }

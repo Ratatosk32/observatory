@@ -28,6 +28,16 @@ function integrals(z) {
 export const lookbackGyr = (z) => integrals(z)[0];
 export const comovingGly = (z) => integrals(z)[1];
 export const comovingLy = (z) => integrals(z)[1] * 1e9;
+export const lumDistGly = (z) => (1 + z) * integrals(z)[1];
+export function zOfLumDistPc(pc) {
+  const gly = pc * 3.26156e-9;
+  let lo = 0, hi = 1100;
+  for (let k = 0; k < 60; k++) {
+    const m = (lo + hi) / 2;
+    if (lumDistGly(m) < gly) lo = m; else hi = m;
+  }
+  return (lo + hi) / 2;
+}
 export function zOfLookback(gyr) {
   let lo = 0, hi = 1100;
   for (let k = 0; k < 60; k++) {
@@ -38,4 +48,4 @@ export function zOfLookback(gyr) {
 }
 export const kmOfLy = (ly) => ly * KM_PER_LY;
 export const kmOfGyr = (gyr) => gyr * 1e9 * KM_PER_LY;
-export const cosmo = { H0, Om: OM, Or: OR, lookbackGyr, comovingGly, comovingLy, zOfLookback, KM_PER_LY, KM_PER_AU, KM_PER_PC };
+export const cosmo = { H0, Om: OM, Or: OR, lookbackGyr, comovingGly, comovingLy, lumDistGly, zOfLumDistPc, zOfLookback, KM_PER_LY, KM_PER_AU, KM_PER_PC };
