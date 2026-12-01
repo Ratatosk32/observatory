@@ -1,5 +1,5 @@
 import * as K from './kit.js';
-import { sceneHtml, wireScene, verdictHtml } from './scene.js';
+import { sceneHtml, wireScene, verdictHtml, layerBar } from './scene.js';
 import { dockHtml, makeDock, fmtSpeed, dataLoop, LOOP_NOTE } from './dock.js';
 import { register as registerData, fmtBytes } from './datapanel.js';
 import { openStore, post, pool, storageUsage } from './net.js';
@@ -53,14 +53,15 @@ function hammer(l, b) {
   return [2 * Math.SQRT2 * Math.cos(phi) * Math.sin(lam / 2) / den, Math.SQRT2 * Math.sin(phi) / den];
 }
 const phoneQ = matchMedia('(max-width: 699.98px)');
-const HUD_BAND = 50;
+const HUD_BAND = 50, SAFE_RIGHT = 52;
+const safeW = (s) => s.w - (phoneQ.matches ? 0 : SAFE_RIGHT);
 const frameOf = (s) => {
-  const sc = Math.min(s.w / (4 * Math.SQRT2), s.h / (2 * Math.SQRT2)) * 0.97, half = sc * Math.SQRT2, slack = s.h - 2 * half;
+  const w = safeW(s), sc = Math.min(w * (phoneQ.matches ? 0.97 : 0.985) / (4 * Math.SQRT2), s.h * 0.97 / (2 * Math.SQRT2)), half = sc * Math.SQRT2, slack = s.h - 2 * half;
   const top = phoneQ.matches ? Math.max(slack / 2, Math.min(HUD_BAND, slack - 4)) : slack / 2;
-  return { sc, cx: s.w / 2, cy: top + half };
+  return { sc, cx: w / 2, cy: top + half };
 };
 
-const st = { t: T1 - 1e-3, playing: false, speed: 2, amp: 1, shadow: 0, shadowTarget: 0, sel: -1, hover: -1, lan: null, lanR: 0.2, showAll: false };
+const st = { t: T1 - 1e-3, playing: false, speed: 2, amp: 1, shadow: 0, shadowTarget: 0, sel: -1, hover: -1, lan: null, lanR: 0.2, showAll: false, clusters: true, sne: true, lens: true };
 let built = false, entered = false;
 let sky = null, ov = null, gl = null, glFail = '', imgs = null, meterS = null, ctestS = null;
 let cx = new Float32Array(NC), cy = new Float32Array(NC), ax = new Float32Array(0), ay = new Float32Array(0);
@@ -215,7 +216,7 @@ function sizeSky() {
 }
 function defaultLantern() { const f = frameOf(skyBox), [u, v] = hammer(240, -35); return [f.cx + u * f.sc, f.cy - v * f.sc]; }
 const LENS_ZOOM = 3, BREATH_S = 7, LENS_RINGS = 150;
-const breathing = () => !K.reduceMotion && !demo && st.amp > 1 && st.shadowTarget === 0;
+const breathing = () => !K.reduceMotion && !demo && st.lens && st.amp > 1 && st.shadowTarget === 0;
 let breathT0 = 0, dialing = false;
 function ampNow() { return breathing() && !dialing ? 1 + (st.amp - 1) * (0.5 + 0.5 * Math.cos((performance.now() - breathT0) / 1000 * 2 * Math.PI / BREATH_S)) : st.amp; }
 function lanRadius() { return Math.max(56, Math.min(skyBox.w, skyBox.h) * st.lanR); }
@@ -230,7 +231,7 @@ function drawGl() {
   g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT);
   g.uniform2f(U.uRes, g.canvas.width, g.canvas.height);
   g.uniform3f(U.uFrame, f.sc * d, f.cx * d, f.cy * d);
-  g.uniform3f(U.uLan, st.lan[0] * d, st.lan[1] * d, lanRadius() * d);
+  if (st.lens) g.uniform3f(U.uLan, st.lan[0] * d, st.lan[1] * d, lanRadius() * d); else g.uniform3f(U.uLan, -1e5, -1e5, 1);
   g.uniform1f(U.uAmp, ampNow()); g.uniform1f(U.uShadow, st.shadow);
   const degPx = 40.5 / (f.sc * d), lensDeg = lanRadius() * d * degPx / LENS_ZOOM;
   g.uniform1f(U.uZoom, LENS_ZOOM); g.uniform1f(U.uDegPx, degPx); g.uniform1f(U.uGrid, [0.5, 1, 2, 5, 10].find((x) => x >= lensDeg / 3.5) || 10);
@@ -321,10 +322,11 @@ function drawSne(g) {
 function pillText() {
   if (!pill) return;
   const phone = skyBox.w < 600, N = fmtN(NC), n = nFront();
-  if (st.showAll) pill.set(`All ${N} shown`, phone ? 'Fewer' : 'Heaviest and busiest only', 'all');
+  if (!st.clusters) pill.set(`Clusters hidden · ${N} in the catalogue`, 'Show them', 'show');
+  else if (st.showAll) pill.set(`All ${N} shown`, phone ? 'Fewer' : 'Heaviest and busiest only', 'all');
   else pill.set(phone ? `${n} of ${N}` : `Showing ${n} heaviest and busiest of ${N}`, 'Show all', 'show');
 }
-function toggleShowAll() { st.showAll = !st.showAll; pillText(); drawOverlay(); }
+function toggleShowAll() { if (!st.clusters) { setLayer('clusters', true); return; } st.showAll = !st.showAll; pillText(); drawOverlay(); }
 
 function lensWindow(g, R) {
   const [lx, ly] = st.lan, inner = R * 0.82;
@@ -345,12 +347,12 @@ function lensWindow(g, R) {
   }
   if (inLens.length > LENS_RINGS) inLens.sort((a, b) => CL.m500[b] - CL.m500[a]).length = LENS_RINGS;
   g.beginPath();
-  for (const i of inLens) {
+  if (st.clusters) for (const i of inLens) {
     const r = ringR(i) * LENS_ZOOM, x = lx + (cx[i] - lx) * LENS_ZOOM, y = ly + (cy[i] - ly) * LENS_ZOOM;
     g.moveTo(x + r, y); g.arc(x, y, r, 0, 6.283);
   }
   g.stroke();
-  lensSparks(g, lx, ly, reach);
+  if (st.sne) lensSparks(g, lx, ly, reach);
   if (st.sel >= 0) {
     const dx = cx[st.sel] - lx, dy = cy[st.sel] - ly;
     if (Math.hypot(dx, dy) * LENS_ZOOM <= inner + 40) { g.globalAlpha = 1; g.lineWidth = 2; g.beginPath(); g.arc(lx + dx * LENS_ZOOM, ly + dy * LENS_ZOOM, ringR(st.sel) * LENS_ZOOM, 0, 6.283); g.stroke(); }
@@ -440,10 +442,11 @@ function lensRing(g, R) {
   const lab = ringLabel(wide);
   g.font = K.font(12, 600);
   const lw2 = g.measureText(lab).width / 2 + 6;
-  text(g, lab, clamp(lx, lw2, skyBox.w - lw2), Math.max(14, ly - R - 9), { size: 12, weight: 600, color: gold, align: 'center', halo: true });
+  text(g, lab, clamp(lx, lw2, safeW(skyBox) - lw2), Math.max(14, ly - R - 9), { size: 12, weight: 600, color: gold, align: 'center', halo: true });
   if (wide && ly + R + 18 < skyBox.h - 40) text(g, `the lens magnifies ${LENS_ZOOM}×`, lx, ly + R + 18, { size: 11, color: C().ink2, align: 'center', halo: true });
 }
 function ringHit(p, touch) {
+  if (!st.lens) return null;
   const R = lanRadius(), [qx, qy] = onRim(R, KAPPA_AT);
   if (Math.hypot(p[0] - qx, p[1] - qy) < (touch ? 20 : 13)) return 'kappa';
   const [kx, ky] = onRim(R + 6, dialAt(ampX));
@@ -472,26 +475,28 @@ function drawOverlay() {
     for (let k = emberN; k < nNow; k++) eg.rect(ax[k] - 0.5, ay[k] - 0.5, 1, 1);
     eg.fill(); eg.globalAlpha = 1; emberN = nNow;
   }
-  g.globalAlpha = wrapAlpha; g.drawImage(emberCv, 0, 0, s.w, s.h); g.globalAlpha = 1;
-  if (st.showAll) { g.globalAlpha = wrapAlpha; g.drawImage(allCv, 0, 0, s.w, s.h); g.globalAlpha = 1; } else { g.drawImage(laceCv, 0, 0, s.w, s.h); drawFront(g, now); }
+  if (st.sne) { g.globalAlpha = wrapAlpha; g.drawImage(emberCv, 0, 0, s.w, s.h); g.globalAlpha = 1; }
+  if (st.clusters && st.showAll) { g.globalAlpha = wrapAlpha; g.drawImage(allCv, 0, 0, s.w, s.h); g.globalAlpha = 1; } else if (st.clusters) { g.drawImage(laceCv, 0, 0, s.w, s.h); drawFront(g, now); }
   const i0 = lb(aT, st.t - 3, NA);
   g.fillStyle = C().gold;
-  for (let k = Math.max(i0, nNow - 2500); k < nNow; k++) {
+  for (let k = st.sne ? Math.max(i0, nNow - 2500) : nNow; k < nNow; k++) {
     const age = st.t - aT[k], a = K.reduceMotion ? 0.8 : Math.exp(-age / 1.2), r = 1 + 2.2 * a;
     g.globalAlpha = (0.15 + 0.6 * a) * wrapAlpha;
     g.beginPath(); g.arc(ax[k], ay[k], r, 0, 6.283); g.fill();
   }
   g.globalAlpha = 1;
-  drawSne(g);
-  const R = lanRadius();
-  lensWindow(g, R);
-  lensRing(g, R);
+  if (st.sne) drawSne(g);
+  if (st.lens) { const R = lanRadius(); lensWindow(g, R); lensRing(g, R); }
   for (const [i, col, w] of [[st.hover, C().ink, 1.5], [st.sel, C().hi, 2]]) {
     if (i < 0) continue;
     g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.arc(cx[i], cy[i], ringR(i) + 5, 0, 6.283); g.stroke();
     if (i === st.sel) annotate(g, CL.name[i], cx[i] + 12, cy[i] - 12, { size: 17, color: C().ink, align: 'left' });
   }
-  if (s.w >= 600) text(g, `${fmtN(nNow)} SN-like alerts so far · ${fmtN(NC)} ${CL.catalogue} clusters, ${st.showAll ? 'all' : nFront()} in front (rings ${Math.round(RING_PX_PER_ARCMIN * ringScale() * 60 / (frameOf(s).sc * DEG))}× their R500)`, 16, s.h - 12, { size: 'micro', color: C().ink2, halo: true });
+  const said = [];
+  if (st.sne) said.push(`${fmtN(nNow)} SN-like alerts so far`);
+  if (st.clusters) said.push(`${fmtN(NC)} ${CL.catalogue} clusters, ${st.showAll ? 'all' : nFront()} in front (rings ${Math.round(RING_PX_PER_ARCMIN * ringScale() * 60 / (frameOf(s).sc * DEG))}× their R500)`);
+  if (s.w >= 600 && said.length) text(g, said.join(' · '), 16, s.h - 12, { size: 'micro', color: C().ink2, halo: true });
+  if (layersUi && nNow !== saidAlerts) { saidAlerts = nNow; layersUi.set('sne', { src: alertsSrc(nNow) }); }
   if (glFail) text(g, glFail, 16, 18, { size: 12, color: C().ink2, halo: true });
 }
 
@@ -570,6 +575,7 @@ function makeTimeDock() {
 }
 
 function nearestCluster(x, y, r) {
+  if (!st.clusters) return -1;
   let best = -1, bd = r * r;
   for (let i = 0; i < NC; i++) { const d = (cx[i] - x) ** 2 + (cy[i] - y) ** 2; if (d < bd) { bd = d; best = i; } }
   return best;
@@ -583,7 +589,7 @@ function chipsFor(i) {
   if (CL.inside[i] + CL.expect[i] > 0) out.push([0.25, 'Rubin is watching it']);
   return out.sort((a, b) => b[0] - a[0]).map((c) => c[1]);
 }
-function select(i) { st.sel = i; K.setUrl({ obj: i >= 0 ? CL.name[i] : null }); renderCard(); K.pingLadder(); }
+function select(i) { if (i >= 0) setLayer('clusters', true); st.sel = i; K.setUrl({ obj: i >= 0 ? CL.name[i] : null }); renderCard(); K.pingLadder(); }
 const ltKm = (z) => K.cosmo.lookbackGyr(z) * 1e9 * K.cosmo.KM_PER_LY, cmKm = (z) => K.cosmo.comovingLy(z) * K.cosmo.KM_PER_LY;
 let ladderFront = { n: -1, view: null };
 export function ladder() {
@@ -725,13 +731,25 @@ function buildDom() {
   root.innerHTML = sceneHtml('dm', {
     qid: 'h-dsky', stageCls: 's-sky d-sky', mainCls: 'dmain', wrapCls: 'dm-wrap',
     question: 'The oldest light, bent by everything in between',
-    canvas: '<div class="e-stage dm-stage"><canvas id="dmGl" aria-label="CMB sky with a lensing magnifier. Drag to move the lens; drag its rim to amplify the bending; κ on the rim shows the shadow."></canvas><canvas id="dmOv" aria-hidden="true"></canvas></div>',
-    overlay: `<div class="lensbar on-ring" id="lensbar" role="group" aria-label="Lens controls"><label class="lbl" for="dAmp">Amplify bending</label><input type="range" id="dAmp" min="0" max="1000" step="1" value="0"><output id="dAmpV" class="sval">×1</output><button class="btn" type="button" id="dShadow" aria-pressed="false">Show the shadow</button><span class="scnt" id="dAmpNote" aria-live="polite"></span></div>${verdictHtml(verdict())}`,
+    canvas: '<div class="e-stage dm-stage"><canvas id="dmGl" aria-label="CMB sky with a lensing magnifier. Drag to move the lens; drag its rim to amplify the bending; κ on the rim shows the shadow. The layer bar has the same controls as switches and a slider."></canvas><canvas id="dmOv" aria-hidden="true"></canvas></div>',
+    overlay: `<div class="lensbar" id="lensbar" role="group" aria-label="Lens controls"><label class="lbl" for="dAmp">Amplify bending</label><input type="range" id="dAmp" min="0" max="1000" step="1" value="0"><output id="dAmpV" class="sval">×1</output><button class="btn" type="button" id="dShadow" aria-pressed="false">Show the shadow</button><span class="scnt" id="dAmpNote" aria-live="polite"></span></div>${verdictHtml(verdict())}`,
+    layers: { groups: [
+      { name: 'Microwave sky', items: [
+        { id: 'clusters', name: 'Galaxy clusters', icon: 'cluster', color: '--gold', prov: 'nightly', src: `${CL.catalogue} · ${fmtN(NC)} clusters` },
+        { id: 'shadow', name: 'Dark-matter shadow', icon: 'shadow', color: '--cmb-khi', prov: 'nightly', src: 'Planck PR4 lensing map, κ', on: false },
+      ] },
+      { name: 'Rubin', items: [
+        { id: 'sne', name: 'Explosions', icon: 'nova', color: '--gold', prov: 'nightly', src: alertsSrc(NA) },
+      ] },
+      { name: 'The lens', items: [
+        { id: 'lens', name: 'The lens', icon: 'bend', color: '--gold', prov: 'model', src: lensSrc(), extra: '<div class="lensbar" role="group" aria-label="Lens amplification"><label class="lbl" for="dAmpBar">Amplify bending</label><input type="range" id="dAmpBar" min="0" max="1000" step="1" value="0"><output id="dAmpBarV" class="sval">×1</output></div>' },
+      ] },
+    ] },
     views: { nav: 'dPresets', label: 'Guided views of the lensing sky', first: 'True bending' },
     dock: dockHtml({ play: 'dPlay', date: 'dDate', track: 'dTrack', speed: 'dSpeed', label: 'Time track: Rubin’s SN-like alerts per night. Left and right arrows step a night, Shift a week.' }),
     info: {
       cap: 'The cosmic microwave background from Planck, in Galactic coordinates. The gold lens magnifies the sky 3× and bends it, and a gold grid, by the lensing deflection Planck measured, amplified by the lens control; the projected mass glows faintly underneath. Gold sparks: Rubin’s supernova-like alerts, night by night. Rings: ACT galaxy clusters.',
-      about: `<p>Temperature: Planck SMICA, smoothed to 12′, shown as a muted warm–cool weave rather than the usual rainbow; the dimmer band is where Planck trusts the map less. Bending: the lensing potential from Planck PR4 (ℓ ≤ 400), turned into a deflection field. The true deflection is about ${M.deflectionRmsArcmin.toFixed(1)}′ rms in this reconstruction, smaller than one pixel here, so at ×1 the lens shows nothing: the bending is real but invisible. “Show the shadow” fades into the convergence κ, the projected mass itself, smoothed to 1.5°. Clusters: ${CL.catalogue}, ${fmtN(NC)} clusters as a faint lace, the ${nFront()} heaviest and busiest in front (doubled when unusually many SN-like alerts sit inside), rings drawn far larger than life so they can be seen. Alerts: ${fmtN(NA)} Fink “most likely SN” objects, at the time each was first seen. Cluster meter: “most likely SN” objects that do not look like stars (Legacy Survey p_star ≤ 0.5) at |b| > 20°, counted inside R500 against a 3–6 R500 ring, over clusters with any object within 6 R500; the error is a 2,000-draw bootstrap over those clusters.</p>`,
+      about: `<p>Temperature: Planck SMICA, smoothed to 12′, shown as a muted warm–cool weave rather than the usual rainbow; the dimmer band is where Planck trusts the map less. Bending: the lensing potential from Planck PR4 (ℓ ≤ 400), turned into a deflection field. The true deflection is about ${M.deflectionRmsArcmin.toFixed(1)}′ rms in this reconstruction, smaller than one pixel here, so at ×1 the lens shows nothing: the bending is real but invisible. The Dark-matter shadow layer (κ on the lens rim, “Show the shadow” on a phone) fades into the convergence κ, the projected mass itself, smoothed to 1.5°. Clusters, explosions and the lens each have a switch in the layer bar; the verdict and the meters never depend on what is switched on. Clusters: ${CL.catalogue}, ${fmtN(NC)} clusters as a faint lace, the ${nFront()} heaviest and busiest in front (doubled when unusually many SN-like alerts sit inside), rings drawn far larger than life so they can be seen. Alerts: ${fmtN(NA)} Fink “most likely SN” objects, at the time each was first seen. Cluster meter: “most likely SN” objects that do not look like stars (Legacy Survey p_star ≤ 0.5) at |b| > 20°, counted inside R500 against a 3–6 R500 ring, over clusters with any object within 6 R500; the error is a 2,000-draw bootstrap over those clusters.</p>`,
       key: 'dLegend',
       honest: `At ×1 the bending is real but about ${M.deflectionRmsArcmin.toFixed(1)}′, too small to see; anything larger is amplified. Cluster rings are drawn far larger than life.`,
     },
@@ -754,19 +772,72 @@ function buildDom() {
   wireScene('dm', root);
 }
 
+const alertsSrc = (n) => `SN-like alerts via Fink · ${fmtN(n)} so far`;
+const lensSrc = () => (st.amp === 1 ? 'true bending, ×1, too small to see' : `bending amplified, ×${st.amp}`);
+const ampText = () => (st.amp === 1 ? `×1, true bending, about ${M.deflectionRmsArcmin.toFixed(1)} arcminutes` : `×${st.amp}, amplified`);
+const AMP_INPUTS = [['#dAmp', '#dAmpV'], ['#dAmpBar', '#dAmpBarV']];
+let layersUi = null, saidAlerts = -1;
+function setAmpX(x) {
+  const v = Math.round(clamp(x, 0, 1) * 1000);
+  ampX = v / 1000; st.amp = Math.round(Math.pow(DIAL.max, ampX));
+  for (const [inp, out] of AMP_INPUTS) { const e = $(inp); if (+e.value !== v) e.value = String(v); e.setAttribute('aria-valuetext', ampText()); $(out).textContent = `×${st.amp}`; }
+  breathT0 = performance.now();
+  if (!demo) $('#dAmpNote').textContent = st.amp === 1 ? `At ×1 the bending is real but about ${M.deflectionRmsArcmin.toFixed(1)}′, too small to see.` : `Bending breathes up to ×${st.amp}: ${(M.deflectionRmsArcmin * st.amp / 60).toFixed(1)}° typical shift. The gold grid bends with it.`;
+  if (layersUi) layersUi.set('lens', { src: lensSrc() });
+  st.glDirty = true;
+}
+function dialAmp(x) { setLayer('lens', true); setAmpX(x); }
+function setShadow(on) {
+  const b = $('#dShadow');
+  b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on);
+  st.shadowTarget = on ? 1 : 0;
+  if (K.reduceMotion) { st.shadow = st.shadowTarget; st.glDirty = true; }
+  if (layersUi) layersUi.set('shadow', { on });
+}
+function setLayer(id, on) {
+  if (id === 'shadow') { if ((st.shadowTarget > 0) !== on) setShadow(on); return; }
+  if (st[id] === on) return;
+  st[id] = on;
+  if (id === 'clusters') {
+    if (!on) { st.hover = -1; K.hideTip(); if (st.sel >= 0) select(-1); }
+    pillText();
+  }
+  if (layersUi) layersUi.set(id, { on });
+  st.glDirty = true;
+}
+const LAYER_IDS = ['clusters', 'shadow', 'sne', 'lens'];
+function wireLayers() {
+  layersUi = layerBar('dm');
+  if (!layersUi) return;
+  layersUi.on((id, want, { only }) => { if (only) LAYER_IDS.forEach((k) => setLayer(k, k === id)); else setLayer(id, want); });
+  layersUi.set('clusters', { on: st.clusters });
+  layersUi.set('shadow', { on: st.shadowTarget > 0 });
+  layersUi.set('sne', { on: st.sne });
+  layersUi.set('lens', { on: st.lens, src: lensSrc() });
+  const pin = () => layersUi.open(true);
+  $('#dAmpBar').addEventListener('pointerdown', pin);
+  $('#dAmpBar').addEventListener('focus', pin);
+  $('#dAmpBar').addEventListener('keydown', (e) => { if (e.key === 'Escape') layersUi.rows.find((r) => r.dataset.layer === 'lens').focus({ preventScroll: true }); });
+}
+function amplify() {
+  setLayer('lens', true);
+  if (phoneQ.matches || !layersUi) { $('#dAmp').focus({ preventScroll: true }); return; }
+  layersUi.open(true);
+  $('#dAmpBar').focus({ preventScroll: true });
+}
 function aim(l, b, amp, shadow) {
   const f = frameOf(skyBox), [u, v] = hammer(l, b);
   st.lan = [f.cx + u * f.sc, f.cy - v * f.sc];
-  const x = Math.round(Math.log(amp) / Math.log(300) * 1000);
-  $('#dAmp').value = String(x); $('#dAmp').dispatchEvent(new Event('input'));
-  const sb = $('#dShadow'); if ((sb.getAttribute('aria-pressed') === 'true') !== shadow) sb.click();
+  setLayer('lens', true);
+  setAmpX(Math.log(amp) / Math.log(DIAL.max));
+  setLayer('shadow', shadow);
   st.glDirty = true;
 }
 function presets() {
   const busiest = [...Array(NC).keys()].sort((a, b) => CL.inside[b] - CL.inside[a])[0];
   const heaviest = [...Array(NC).keys()].sort((a, b) => CL.m500[b] - CL.m500[a])[0];
   const list = [
-    { id: 'all', label: 'True bending', run: () => aim(240, -35, 1, false) },
+    { id: 'all', label: 'True bending', run: () => { aim(240, -35, 1, false); setLayer('clusters', true); setLayer('sne', true); } },
     { id: 'bend', label: 'Bend it ×50', run: () => aim(240, -35, 50, false) },
     { id: 'shadow', label: 'The shadow', run: () => aim(240, -35, 1, true) },
     { id: 'busy', label: 'Busiest cluster', run: () => { aim(CL.l[busiest], CL.b[busiest], 100, false); select(busiest); } },
@@ -789,7 +860,7 @@ function legend() {
 }
 
 function wire() {
-  const cv = $('#dmGl'), amp = $('#dAmp'), ampV = $('#dAmpV');
+  const cv = $('#dmGl');
   let drag = false;
   const toLocal = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const moveLan = (p) => { st.lan = p; st.glDirty = true; };
@@ -797,11 +868,12 @@ function wire() {
   const angleOf = (p) => Math.atan2(p[1] - st.lan[1], p[0] - st.lan[0]);
   cv.addEventListener('pointerdown', (e) => {
     const p = toLocal(e), ring = ringHit(p, e.pointerType !== 'mouse');
-    if (ring === 'kappa') { $('#dShadow').click(); return; }
+    if (ring === 'kappa') { setShadow(st.shadowTarget === 0); return; }
     if (ring === 'rim') { dial = { a: angleOf(p), x: ampX }; dialing = true; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; K.hideTip(); return; }
     const onLens = ring === 'inside';
     const hit = nearestCluster(p[0], p[1], e.pointerType === 'mouse' ? 8 : 14);
     if (hit >= 0 && !onLens) { select(hit); return; }
+    if (!st.lens) return;
     drag = true; cv.setPointerCapture(e.pointerId); moveLan(p);
     if (hit >= 0) select(hit);
   });
@@ -810,7 +882,7 @@ function wire() {
     if (dial) {
       const a = angleOf(p), da = ((a - dial.a + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
       dial.a = a; dial.x = clamp(dial.x + da / (DIAL.a1 - DIAL.a0), 0, 1);
-      amp.value = String(Math.round(dial.x * 1000)); amp.dispatchEvent(new Event('input'));
+      setAmpX(dial.x);
       return;
     }
     if (drag) { moveLan(p); return; }
@@ -826,9 +898,10 @@ function wire() {
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   cv.addEventListener('pointerleave', () => { st.hover = -1; K.hideTip(); });
   makeTimeDock();
-  const setAmp = () => { const x = +amp.value; ampX = x / 1000; st.amp = Math.round(Math.pow(300, x / 1000)); ampV.textContent = `×${st.amp}`; breathT0 = performance.now(); if (!demo) $('#dAmpNote').textContent = st.amp === 1 ? `At ×1 the bending is real but about ${M.deflectionRmsArcmin.toFixed(1)}′, too small to see.` : `Bending breathes up to ×${st.amp}: ${(M.deflectionRmsArcmin * st.amp / 60).toFixed(1)}° typical shift. The gold grid bends with it.`; st.glDirty = true; };
-  amp.addEventListener('input', setAmp); setAmp();
-  $('#dShadow').addEventListener('click', (e) => { const on = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', String(on)); e.currentTarget.classList.toggle('on', on); st.shadowTarget = on ? 1 : 0; if (K.reduceMotion) { st.shadow = st.shadowTarget; st.glDirty = true; } });
+  wireLayers();
+  for (const [inp] of AMP_INPUTS) $(inp).addEventListener('input', (e) => dialAmp(+e.currentTarget.value / 1000));
+  setAmpX(0);
+  $('#dShadow').addEventListener('click', () => setShadow(st.shadowTarget === 0));
   new ResizeObserver(() => { if (entered) sizeSky(); }).observe(cv);
   K.onTheme(() => { if (!built) return; buildRings(); emberCv = null; legend(); st.glDirty = true; meterS && meterS.draw(meterS); ctestS && ctestS.draw(ctestS); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loop(); });
@@ -864,7 +937,6 @@ function afterArrival(fn) {
 
 const DEMO = { peak: 50, ms: 4 * DUR.travel, rise: 0.4 };
 let demo = null;
-function setAmpX(x) { const amp = $('#dAmp'); amp.value = String(Math.round(clamp(x, 0, 1) * 1000)); amp.dispatchEvent(new Event('input')); }
 function endDemo() {
   if (!demo) return;
   const d = demo;
@@ -875,7 +947,7 @@ function endDemo() {
   $('#lensbar').removeAttribute('aria-busy');
 }
 function lensDemo() {
-  if (demo || K.reduceMotion || !entered || document.hidden || st.amp !== 1 || st.shadowTarget) return;
+  if (demo || K.reduceMotion || !entered || document.hidden || !st.lens || st.amp !== 1 || st.shadowTarget) return;
   if (!firstInSession('observatory-dm-lens-demo')) return;
   const top = Math.log(DEMO.peak) / Math.log(DIAL.max), r = DEMO.rise;
   const d = { stop: () => endDemo() };
@@ -944,7 +1016,7 @@ async function enter(objId) {
   }
   if (!entered) return;
   K.shell.setSearch({ items: searchItems, empty: 'No ACT cluster matches. Try ACT-CL J0102.' }, `Search ${fmtN(NC)} ACT clusters, e.g. ACT-CL J0102`);
-  if (objId) { const i = CL.name.indexOf(objId); if (i >= 0) st.sel = i; }
+  if (objId) { const i = CL.name.indexOf(objId); if (i >= 0) { setLayer('clusters', true); st.sel = i; } }
   renderCard();
   K.pingLadder();
   requestAnimationFrame(() => { sizeSky(); syncTime(); pillText(); K.pingLadder(); [meterS, ctestS].forEach((s) => s.resize()); });
@@ -1035,4 +1107,4 @@ const dataProvider = {
 registerData('dm', dataProvider);
 
 export const resetStore = () => idb.clearAll();
-export const api = (K.ns.dm = { enter, leave, select, setPlay, get state() { return st; }, get verdict() { return verdict(); }, get gl() { return !!gl; }, perf: K.perf });
+export const api = (K.ns.dm = { enter, leave, select, setPlay, amplify, get state() { return st; }, get verdict() { return verdict(); }, get gl() { return !!gl; }, perf: K.perf });
