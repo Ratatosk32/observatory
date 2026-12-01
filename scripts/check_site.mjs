@@ -131,6 +131,22 @@ if (existsSync(meteorPath)) {
     problems.push('site/data/meteors.json: does not parse');
   }
 } else problems.push('site/data/meteors.json: missing');
+const nuPath = join(site, 'data', 'neutrinos.json'), nuThPath = join(site, 'data', 'neutrinos-threads.json');
+if (existsSync(nuPath) && existsSync(nuThPath)) {
+  try {
+    const raw = readFileSync(nuPath, 'utf8'), rawT = readFileSync(nuThPath, 'utf8');
+    const d = JSON.parse(raw), t = JSON.parse(rawT);
+    const badAlert = (a) => !(a.n || a.id) || !/^\d{4}-\d\d-\d\dT/.test(a.t) || !Number.isFinite(a.ra) || !Number.isFinite(a.dec) || !['G', 'B', 'EHE', 'HESE', 'X'].includes(a.s) || !['ok', 'retracted', 'background'].includes(a.st) || !a.geo || typeof a.geo.up !== 'boolean' || !Array.isArray(a.why) || (a.p != null && !(a.p >= 0 && a.p <= 1));
+    if (d.v !== 2 || !d.built || !d.source || !Array.isArray(d.alerts) || !d.alerts.length || !Array.isArray(d.front) || d.alerts.some(badAlert)) problems.push('site/data/neutrinos.json: lacks v2, built, source, front or a complete alert');
+    if (t.v !== 2 || t.built !== d.built || !t.th || !t.whyText || !Array.isArray(t.bands) || !Array.isArray(t.kinds) || !Array.isArray(t.teams)) problems.push('site/data/neutrinos-threads.json: lacks v2, the main file’s built time, th, whyText, bands, kinds or teams');
+    if (/@[\w-]+\.[\w.-]+/.test(rawT)) problems.push('site/data/neutrinos-threads.json: contains an e-mail address');
+    budgets.push(['neutrinos.json', gz(raw), 25], ['neutrinos-threads.json', gz(rawT), 35]);
+  } catch {
+    problems.push('site/data/neutrinos.json or neutrinos-threads.json: does not parse');
+  }
+} else problems.push('site/data/neutrinos.json and neutrinos-threads.json: missing');
+const starsFoot = (readFileSync(join(site, 'js', 'scene.js'), 'utf8').match(/\n {2}stars: \{[\s\S]*?\n {2}\},/) || [''])[0];
+for (const credit of ['IceCube Collaboration', 'General Coordinates Network', 'IceCat-1', 'GCN Circular 38267']) if (!starsFoot.includes(credit)) problems.push(`site/js/scene.js: the Stars credits lack "${credit}"`);
 const briefPath = join(site, 'data', 'brief.json');
 if (existsSync(briefPath)) {
   try {

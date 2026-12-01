@@ -80,6 +80,11 @@ jobs:
         timeout-minutes: 3
         continue-on-error: true
         run: python -I scripts/build_meteors.py --out site/data/meteors.json || { rm -f site/data/meteors.json.tmp; git checkout -- site/data/meteors.json; exit 1; }
+      - name: IceCube neutrino alerts and their follow-up threads
+        id: neutrinos
+        timeout-minutes: 3
+        continue-on-error: true
+        run: python -I scripts/build_neutrinos.py --cache data/neutrinos --out site/data/neutrinos.json --threads site/data/neutrinos-threads.json || { rm -f site/data/neutrinos.json.tmp site/data/neutrinos-threads.json.tmp; git checkout -- site/data/neutrinos.json site/data/neutrinos-threads.json; exit 1; }
       - name: Keep the committed file for any mode whose refresh broke it
         if: always()
         run: |
@@ -104,6 +109,7 @@ jobs:
           STEP_EARTH: ${{ steps.earth.outcome }}
           STEP_ATMOS: ${{ steps.atmos.outcome }}
           STEP_METEORS: ${{ steps.meteors.outcome }}
+          STEP_NEUTRINOS: ${{ steps.neutrinos.outcome }}
         run: python -I scripts/build_health.py --fallbacks "$RUNNER_TEMP/fallbacks.txt" || git checkout -- site/data/health.json
       - name: Write the Above you brief and the cross-floor name index
         if: always()
@@ -139,6 +145,7 @@ jobs:
           node scripts/test_skycalc.mjs
           node scripts/test_cosmo.mjs
           python -I scripts/test_archive_week.py
+          python -I scripts/test_neutrinos.py
       - name: Say why nothing was deployed
         if: ${{ env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == '' }}
         run: echo "::warning::Checked, but not deployed. Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets to deploy."

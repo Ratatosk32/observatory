@@ -115,6 +115,8 @@ function vertical(svg, g) {
   s += `<rect class="vb" x="${X - 1.5}" width="3" y="0" height="0"/><rect class="vb" x="${X - 1.5}" width="3" y="0" height="0"/>`;
   s += `<path class="hair" d=""/><circle class="ring" cx="${cmX}" cy="0" r="3"/>`;
   const chev = `<path class="cv" d="M${X - 9} -4.5V4.5L${X - 2.5} 0Z"/><path class="ct" d="M${X - 3} 0H${X + 9}"/><path class="cd" d="M${X + 10} 0h6"/>`;
+  const tx = X + 8, ty0 = y(MODES.stars.icon), ty1 = y(0) + 14, hx = [0, 1, 2, 3, 4, 5].map((k) => `${(tx + 5 * Math.cos((60 * k + 30) * Math.PI / 180)).toFixed(1)} ${(ty1 + 6 + 5 * Math.sin((60 * k + 30) * Math.PI / 180)).toFixed(1)}`).join('L');
+  s += `<path class="nut" d="M${tx} ${ty0}V${ty1}"/><path class="nuh" d="M${hx}Z"/>`;
   s += `<g class="chev ghost">${chev}</g><g class="chev main">${chev}</g>`;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.setAttribute('width', W); svg.setAttribute('height', H);
@@ -136,6 +138,7 @@ function horizontal(svg, g) {
   s += `<path class="hl" d="M${x0} ${ty}H${x(U.cmbLt)}"/><path class="hl hlc" d="M${xf} ${ty}Q${xf + 5} ${ty} ${xf + 8} ${yc}H${x(U.cmbCm)}"/>`;
   s += `<rect class="vb" y="${ty - 0.75}" height="1.5" x="0" width="0"/><rect class="vb" y="${ty - 0.75}" height="1.5" x="0" width="0"/>`;
   s += `<path class="h7" d="M${x(U.hidden)} ${ty - 3}v2"/></g>`;
+  s += `<path class="nut" d="M${x(MODES.stars.icon)} ${ty + 6}H${x0 + 6}"/><path class="nuh" d="M${x0 + 6} ${ty + 3}l2.6 1.5v3l-2.6 1.5l-2.6 -1.5v-3Z"/>`;
   s += `<path class="hair" d=""/><circle class="ring" cy="${yc}" cx="0" r="2"/>`;
   const dot = `<circle class="halo" cx="0" cy="${ty}" r="6"/><circle class="cv" cx="0" cy="${ty}" r="2.6"/>`;
   s += `<g class="chev ghost">${dot}</g><g class="chev main">${dot}</g><text class="val" y="${ty + 3.8}" x="0"><tspan class="vv"></tspan><tspan class="vm"></tspan></text>`;
@@ -172,6 +175,7 @@ function finish(svg, v) {
   v.ringEl = svg.querySelector('.ring');
   v.hair = svg.querySelector('.hair');
   v.brk = [...svg.querySelectorAll('[data-mode]')];
+  v.nut = [...svg.querySelectorAll('.nut, .nuh')];
   v.litOp = new Float32Array(v.lit.length).fill(-1);
   v.py = null; v.vbKey = [null, null];
   return v;
@@ -292,14 +296,18 @@ export function initLadder({ onPick }) {
     if (!r) return { approx: true, u: (m.band[0] + m.band[1]) / 2, segs: [null, null], how: 'measured', sel: null };
     const seg = (v) => (v && v[0] > 0 && v[1] > 0 ? [uKm(Math.min(v[0], v[1])), uKm(Math.max(v[0], v[1]))] : null);
     const segs = [seg(r.view), seg(r.also)];
+    if (r.sel && r.sel.unknown) { const u0 = (m.band[0] + m.band[1]) / 2; return { approx: false, unknown: true, u: S.u != null ? clamp(S.u, m.band[0], m.band[1]) : u0, trueU: null, segs, how: 'none', cm: null, sel: r.sel, thread: !!r.thread }; }
+    if (r.sel && r.sel.below > 0) return { approx: false, below: r.sel.below, u: 0, trueU: 0, segs, how: r.sel.how || 'measured', cm: null, sel: r.sel, thread: !!r.thread };
     const sel = r.sel && r.sel.km > 0 ? r.sel : null;
     const trueU = sel ? uKm(sel.km) : r.rest > 0 ? uKm(r.rest) : segs[0] ? (segs[0][0] + segs[0][1]) / 2 : (m.band[0] + m.band[1]) / 2;
     const u = clamp(trueU, m.band[0], m.band[1]);
     const cm = sel && sel.comovingKm > 0 && sel.z != null && sel.z >= 0.03 ? uKm(sel.comovingKm) : null;
-    return { approx: !sel, u, trueU, segs, how: sel ? sel.how || 'measured' : 'measured', cm, sel };
+    return { approx: !sel, u, trueU, segs, how: sel ? sel.how || 'measured' : 'measured', cm, sel, thread: !!r.thread };
   }
 
   function readoutText(info) {
+    if (info.unknown) return ['?', info.sel.note || 'source unknown'];
+    if (info.below) return [`−${Math.round(info.below)} km`, info.sel.note || 'under the ice'];
     const m = MODES[S.mode], [v, unit] = fmtParts(info.trueU != null ? info.trueU : info.u);
     const light = unit === 'Gyr' || ((S.mode === 'stars' || S.mode === 'dm') && (unit === 'ly' || unit === 'Mly'));
     const value = `${info.approx ? '≈ ' : ''}${v} ${unit === 'Gyr' ? 'Gyr' : unit}`;
@@ -310,7 +318,9 @@ export function initLadder({ onPick }) {
   function announce(info) {
     const m = MODES[S.mode];
     let t = `You are on the ${m.floor} floor.`;
-    if (info.sel) {
+    if (info.unknown) t += ` Selected: ${info.sel.label}, a neutrino alert. Its source and distance are unknown.`;
+    else if (info.below) t += ` Selected: ${info.sel.label}, ${info.below} kilometres under the South Pole ice.`;
+    else if (info.sel) {
       const light = S.mode === 'stars' || S.mode === 'dm';
       t += ` Selected: ${info.sel.label}, ${light ? `light travel ${wordsOf(info.trueU, true)}` : `${wordsOf(info.trueU, false)} ${info.sel.note || m.measure}`}`;
       if (info.cm != null) t += `, now ${(10 ** info.cm / KM_PER_LY / 1e9).toFixed(1)} billion light-years away`;
@@ -325,6 +335,7 @@ export function initLadder({ onPick }) {
       return;
     }
     const s = info.sel, light = S.mode === 'stars' || S.mode === 'dm';
+    if (info.unknown || info.below) { peekSel.innerHTML = `<p class="lp-n">${esc(s.label)}</p><p>${esc(readoutText(info).join(' · '))}</p><p class="lp-h">${esc(s.words || '')}</p>`; return; }
     const l2 = light ? `light travel ${fmtU(info.trueU)}${s.z != null ? ` (z = ${s.z >= 100 ? Math.round(s.z) : s.z.toFixed(s.z < 0.1 ? 3 : 2)})` : ''}` : `${fmtU(info.trueU)} ${s.note || MODES[S.mode].measure}`;
     const l3 = info.cm != null ? `now ${(10 ** info.cm / KM_PER_LY / 1e9).toFixed(1)} Gly away, comoving` : '';
     peekSel.innerHTML = `<p class="lp-n">${esc(s.label)}</p><p>${esc(l2)}</p>${l3 ? `<p class="lp-c">${esc(l3)}</p>` : ''}<p class="lp-h">${esc(s.words || HOW_WORDS[s.how] || '')}</p>`;
@@ -374,7 +385,8 @@ export function initLadder({ onPick }) {
   function paintMarker() {
     for (const v of views()) {
       v.main.setAttribute('class', `chev main how-${S.how}${S.anim && S.anim.wait ? ' wait' : ''}`);
-      v.main.classList.toggle('none', S.u == null);
+      v.main.classList.toggle('none', S.u == null || !!(S.info && S.info.unknown && !(S.anim && (S.anim.climb || S.anim.wait))));
+      v.nut.forEach((el) => el.classList.toggle('on', !!(S.info && S.info.thread)));
       const showRing = S.cm != null && !(S.anim && (S.anim.climb || S.anim.wait));
       v.ringEl.classList.toggle('on', showRing); v.hair.classList.toggle('on', showRing);
     }
@@ -429,7 +441,8 @@ export function initLadder({ onPick }) {
       }
       if (p >= 1) {
         S.anim = null; S.u = a.to;
-        if (a.climb) { setShown(S.mode); finalRead(); if (S.info) announce(S.info); paintMarker(); if (S.target != null) moving = true; }
+        if (a.climb) { setShown(S.mode); finalRead(); if (S.info) announce(S.info); if (S.target != null) moving = true; }
+        paintMarker();
       } else moving = true;
     } else if (!a && S.target != null && S.u != null) {
       const d = S.target - S.u;

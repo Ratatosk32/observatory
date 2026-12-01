@@ -2,7 +2,7 @@ import { $, esc, fmtN, fmtShort, nightMjd } from './kit.js';
 
 const day = (label) => fmtShort(nightMjd(+label));
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const STEP_NAMES = { stars: 'stars', asteroids: 'asteroids', dm: 'dark matter', showcase: 'showcase', tonight: 'Tonight', earth: 'Earth', atmos: 'atmosphere', meteors: 'meteors' };
+const STEP_NAMES = { stars: 'stars', asteroids: 'asteroids', dm: 'dark matter', showcase: 'showcase', tonight: 'Tonight', earth: 'Earth', atmos: 'atmosphere', meteors: 'meteors', neutrinos: 'neutrino alerts' };
 const MODE_NAMES = { stars: 'Stars', asteroids: 'Asteroids', dm: 'Dark matter', tonight: 'Tonight', earth: 'Earth' };
 const LEVELS = { ok: 0, partial: 0, quiet: 1, warn: 2, bad: 3 };
 const names = (keys, map) => keys.map((k) => map[k] || k).join(', ');
@@ -81,6 +81,14 @@ function earth(h) {
   out.push(['Aurora model (OVATION)', sw.ovationRun ? `run ${esc(hm(sw.ovationRun))} UTC kept nightly · live in your browser` : '<span class="bad">no run kept at the last check</span> · live in your browser']);
   return { html: out.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join(''), level };
 }
+const isoDay = (iso) => (iso ? new Date(iso).toUTCString().slice(5, 11).replace(/^0/, '') : '');
+function neutrinos(h) {
+  const nu = h.neutrinos;
+  if (!nu) return { html: '', level: 'ok' };
+  let v = `${fmtN(nu.alerts || 0)} alerts${nu.newest ? ` · newest ${esc(nu.newest)}, ${esc(isoDay(nu.newestT))}` : ''}${nu.lastTableRow ? ` · notice table to ${esc(isoDay(nu.lastTableRow))}` : ''}`;
+  if (nu.tableLagging) v += ' <span class="bad">IceCube’s notice table has stalled; the newest alerts come from circulars only, without energy or chance</span>';
+  return { html: `<dt>Neutrino alerts (IceCube via GCN)</dt><dd>${v}</dd>`, level: nu.tableLagging ? 'warn' : 'ok' };
+}
 
 async function load() {
   const box = $('#health'), dot = $('#hDot');
@@ -96,8 +104,9 @@ async function load() {
   if (!h || !h.verdict || !h.history) return;
   const age = (Date.now() - Date.parse(h.checked.replace('Z', ':00Z'))) / 36e5;
   const stale = age > 36 ? ` <span class="bad">The last check was ${plural(Math.round(age / 24), 'day', 'days')} ago; the nightly refresh may not have run.</span>` : '';
-  const ea = earth(h);
-  box.innerHTML = `<h3>Data health</h3><p class="hl">${headline(h)}${stale}</p>${spark(h)}<dl>${rows(h)}${ea.html}</dl>`;
+  const ea = earth(h), nu = neutrinos(h);
+  if ((LEVELS[nu.level] || 0) > (LEVELS[ea.level] || 0)) ea.level = nu.level;
+  box.innerHTML = `<h3>Data health</h3><p class="hl">${headline(h)}${stale}</p>${spark(h)}<dl>${rows(h)}${ea.html}${nu.html}</dl>`;
   box.hidden = false;
   const base = stale ? 'warn' : h.verdict.level;
   const level = (LEVELS[ea.level] || 0) > (LEVELS[base] || 0) ? ea.level : base;

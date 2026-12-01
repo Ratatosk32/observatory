@@ -11,6 +11,7 @@ import * as TN from './tonight.js';
 import { floorDrawn } from './curtain.js';
 import { createStarSync, QUERIES } from './starsync.js';
 import { register as registerData, refresh as refreshData, fmtBytes } from './datapanel.js';
+import * as NUm from './neutrinos.js';
 
 const [S, SCD, TND] = await Promise.all([K.loadJson('data/stars.json'), SC.loadShowcase(), TN.loadTonight()]);
 const sync = createStarSync(S);
@@ -145,7 +146,7 @@ const DDF = [['COSMOS', 150.11, 2.18], ['XMM-LSS', 35.71, -4.75], ['ECDFS', 53.1
 
 const st = {
   t: Math.min(T1, Math.max(T0, Ob.t1.reduce((a, b) => Math.max(a, b), -1e9))), playing: false, speed: 2, skip: true,
-  secPerDay: 2, showAll: false, selT: -1, sel: -1, hover: -1, groupsOn: new Set(GROUPS.map((_, i) => i)), pred: null, preset: 'all', lcMode: 'flux', tour: null,
+  secPerDay: 2, showAll: false, selT: -1, sel: -1, selNu: -1, nuOn: true, nuWd: true, hover: -1, groupsOn: new Set(GROUPS.map((_, i) => i)), pred: null, preset: 'all', lcMode: 'flux', tour: null,
 };
 function applyFilter() {
   for (let i = 0; i < N; i++) vis[i] = st.groupsOn.has(grp[i]) && (!st.pred || st.pred(i)) ? 1 : 0;
@@ -175,7 +176,7 @@ function buildDom() {
     dock: dockHtml({ play: 'sPlay', date: 'sDate', track: 'ribbon', speed: 'sSpeed', label: 'Season ribbon and time scrubber: alerts per night by filter. Left and right arrows step a night, Shift a week.' }),
     info: {
       cap: 'Gaia’s Milky Way in Galactic coordinates, centre in the middle. Bright: the most unusual objects tonight; the soft haze is everyone else. Sparks: a night on which an object changed.',
-      about: '<p>Embers stay where something has changed so far. Clusters are deep drilling fields, where Rubin returns night after night. In this first season the sample’s alerts come mostly from high Galactic latitudes, looking out of the Milky Way: its stars are halo stars, and the plane and the Magellanic Clouds have almost no alerts here. The soft gold disc is the sky more than 30° above Cerro Pachón at local midnight (computed, not data); north of the gold dec +30° line Rubin cannot see. Gaps with no data are skipped while playing.</p><p>The time track under the map is the season ribbon: every night Fink has statistics for, all alerts that night (log scale), coloured by filter; dots below are this sample’s alerts per night. Hatched: no data. Click or drag it to move in time; ← → step a night, Shift a week.</p>',
+      about: '<p>Embers stay where something has changed so far. Clusters are deep drilling fields, where Rubin returns night after night. In this first season the sample’s alerts come mostly from high Galactic latitudes, looking out of the Milky Way: its stars are halo stars, and the plane and the Magellanic Clouds have almost no alerts here. The soft gold disc is the sky more than 30° above Cerro Pachón at local midnight (computed, not data); north of the gold dec +30° line Rubin cannot see. Gaps with no data are skipped while playing.</p><p>The time track under the map is the season ribbon: every night Fink has statistics for, all alerts that night (log scale), coloured by filter; dots below are this sample’s alerts per night. Hatched: no data. Click or drag it to move in time; ← → step a night, Shift a week.</p> <p>Blue reticles are IceCube neutrino alerts: single high-energy tracks seen by a cubic kilometre of instrumented ice at the South Pole, each with IceCube’s own estimate of the chance that it came from space rather than from our atmosphere, and a 90% region drawn at true size. IceCube describes its Gold stream as about 50% astrophysical on average and Bronze as about 30%, but single alerts range widely, so each card shows the alert’s own number. Most alerts end with no counterpart. Updated nightly; there is no live feed.</p>',
       key: 'sBandLegend',
       honest: 'A sample of about 4,800 objects from Rubin’s alerts, not the survey. Labels are catalogue crossmatches (VSX, SIMBAD, TNS) and Fink tags, and can be wrong.',
     },
@@ -836,6 +837,7 @@ function drawSky(s) {
     g.fill();
   }
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  drawNu(g, s, f);
   if (tonightOn()) tn.drawSky(g, (ra, dec) => { const [l, b] = eq2gal(ra, dec), [u, v] = hammer(l, b); const x = f.X(u), y = f.Y(v); return x < -20 || y < -20 || x > s.w + 20 || y > s.h + 20 ? null : [x, y]; }, now / 1000, Math.min(2, Math.sqrt(view.k)));
   if (tonightOn() && tn.pulsing() && !K.reduceMotion && !st.playing && !weightRaf && !pulseRaf && !inPulse) weightRaf = requestAnimationFrame(() => { weightRaf = 0; drawSky(skyS); });
   if (skyLabels) {
@@ -896,6 +898,7 @@ function wireSkyZoom() {
     if (proj.cur !== 'sky') { select(projNearest(x, y, e.pointerType === 'mouse' ? 9 : 16)); return; }
     if (e.pointerType !== 'mouse' && now - lastTap < 300) { zoomAt(2, x, y); lastTap = 0; return; }
     lastTap = now;
+    if (nuActive()) { const k = NUm.pick(x, y, nuP(skyFrame(skyS), skyS), nuOpts(), e.pointerType !== 'mouse'); if (k >= 0) { selectNu(k, false); return; } }
     if (tonightOn()) { const f = skyFrame(skyS), k = tn.hit(x, y, (ra, dec) => { const [l, b] = eq2gal(ra, dec), [u, v] = hammer(l, b); return [f.X(u), f.Y(v)]; }); if (k >= 0) { st.selT = k; const r = TND.recent[k]; st.sel = r.inSample != null && r.inSample < N ? r.inSample : -1; lodKey = ''; renderCard(); redraw(); return; } }
     select(nearest(qx, qy, x, y, e.pointerType === 'mouse' ? 8 : 14));
   };
@@ -905,6 +908,9 @@ function wireSkyZoom() {
   cv.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'mouse' || ptrs.size || proj.anim) return;
     const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const nk = nuActive() ? NUm.pick(x, y, nuP(skyFrame(skyS), skyS), nuOpts(), false) : -1;
+    if (nk >= 0) { setHover(-1); cv.style.cursor = 'pointer'; K.showTip(NUm.tipHtml(nk, nuNow()), e.clientX, e.clientY); return; }
+    cv.style.cursor = '';
     const i = proj.cur === 'sky' ? nearest(qx, qy, x, y, 8) : projNearest(x, y, 9);
     setHover(i);
     if (i >= 0) K.showTip(tipFor(i), e.clientX, e.clientY); else K.hideTip();
@@ -1644,6 +1650,8 @@ function runLod(s) {
   }
   if (lodFirst) { W.w.set(W.tgt); lodFirst = false; }
   if (pill && tonightOn()) pill.set(tn.pillLabel(), 'Back to the showcase', 'back');
+  else if (pill && st.preset === 'nu') pill.set(s.w < 600 ? `${fmtN(NUm.NU.n)} alerts` : `${fmtN(NUm.NU.n)} neutrino alerts since 2016 · Rubin dimmed`, s.w < 600 ? 'Back' : 'Back to the showcase', 'back', true);
+  else if (pill && st.selNu >= 0 && NUm.alertOf(st.selNu)) pill.set(s.w < 600 ? NUm.alertOf(st.selNu).name : `${NUm.alertOf(st.selNu).name} · zoomed to its region`, 'Back', 'back', true);
   else if (pill) {
     const [t, b, m] = SC.pillCopy({ phone: s.w < 600, all: st.showAll, guided: !scOn(), accepted, total: N, n0, zoomed: view.k > 1.05 });
     pill.set(t, b, m);
@@ -1662,6 +1670,7 @@ export function ladder() {
     d.sort((a, b) => a - b);
     ladderView = { key: lodKey, view: d.length ? [d[Math.floor(0.05 * (d.length - 1))], d[Math.ceil(0.95 * (d.length - 1))]] : null };
   }
+  if (st.selNu >= 0 && NUm.alertOf(st.selNu)) return { band: [30 * K.cosmo.KM_PER_LY, K.cosmo.lookbackGyr(3) * 1e9 * K.cosmo.KM_PER_LY], view: ladderView.view, sel: NUm.ladderSel(st.selNu), thread: true };
   const i = st.sel;
   let sel = null;
   if (i >= 0 && i < N && hasDist(i)) {
@@ -1670,7 +1679,10 @@ export function ladder() {
   }
   return { band: [30 * K.cosmo.KM_PER_LY, K.cosmo.lookbackGyr(3) * 1e9 * K.cosmo.KM_PER_LY], view: ladderView.view, sel };
 }
-export function screenOf(sel = st.sel) {
+export function screenOf(sel) {
+  if (sel === undefined && st.selNu >= 0) return nuScreen(st.selNu);
+  if (sel && sel.nu != null) return nuScreen(sel.nu);
+  if (sel === undefined) sel = st.sel;
   if (!built || !skyS || !skyS.w || !(sel >= 0 && sel < N)) return null;
   let x = NaN, y = NaN;
   if (proj.cur === 'sky') { x = qx[sel]; y = qy[sel]; }
@@ -1888,7 +1900,9 @@ function hrLegend() {
 function legend() {
   const counts = GROUPS.map(() => 0);
   for (let i = 0; i < N; i++) counts[grp[i]]++;
-  $('#sLegend').innerHTML = '<span class="ttl">Show:</span>' + GROUPS.map((gp, gi) => `<button type="button" class="chip k${st.groupsOn.has(gi) ? ' on' : ''}" data-g="${gi}" aria-pressed="${st.groupsOn.has(gi)}" title="${gp.fams.map((k) => FAM[FKEY.indexOf(k)].label).join(', ')}. Click to toggle; Alt-click to show only this."><span class="sw" style="background:${gcol[gi]}"></span>${gp.label} ${fmtN(counts[gi])}</button>`).join('') +
+  const nuN = NUm.NU.ready ? (st.preset === 'nu' ? NUm.NU.n : NUm.recent(nuEnd()).length) : 0;
+  const nuChip = NUm.NU.ready ? `<button type="button" class="chip k${st.nuOn ? ' on' : ''}" data-nu-chip="1" aria-pressed="${st.nuOn}" title="IceCube neutrino alerts${st.preset === 'nu' ? ' since 2016' : `, last ${NUm.NU.recentDays} days`}. Click to toggle; not on the distance or HR views."><span class="sw" style="background:${nuCol.nu}"></span>Neutrinos ${fmtN(nuN)}</button>${st.preset === 'nu' ? `<button type="button" class="chip k${st.nuWd ? ' on' : ''}" data-nu-wd="1" aria-pressed="${st.nuWd}" title="Alerts IceCube retracted or later called background"><span class="sw ring" style="border-color:${nuCol.ink3}"></span>Withdrawn ${fmtN(NUm.NU.A.filter((a) => !a.ok).length)}</button>` : ''}` : '';
+  $('#sLegend').innerHTML = '<span class="ttl">Show:</span>' + GROUPS.map((gp, gi) => `<button type="button" class="chip k${st.groupsOn.has(gi) ? ' on' : ''}" data-g="${gi}" aria-pressed="${st.groupsOn.has(gi)}" title="${gp.fams.map((k) => FAM[FKEY.indexOf(k)].label).join(', ')}. Click to toggle; Alt-click to show only this."><span class="sw" style="background:${gcol[gi]}"></span>${gp.label} ${fmtN(counts[gi])}</button>`).join('') + nuChip +
     `<span class="k"><span class="sw ring" style="border-color:${gcol[0]}"></span>got fainter</span><span class="k"><span class="sw ring" style="border-color:${C().hi}"></span>selected</span>`;
   $('#sLegend').querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', (e) => {
     const gi = +b.dataset.g;
@@ -1896,6 +1910,8 @@ function legend() {
     else if (st.groupsOn.has(gi) && st.groupsOn.size > 1) st.groupsOn.delete(gi); else st.groupsOn.add(gi);
     applyFilter(); legend(); redraw();
   }));
+  $('#sLegend').querySelectorAll('[data-nu-chip]').forEach((b) => b.addEventListener('click', () => { st.nuOn = !st.nuOn; if (!st.nuOn && st.selNu >= 0) { st.selNu = -1; K.setUrl({ nu: null }); } legend(); renderCard(); redraw(); K.pingLadder(); }));
+  $('#sLegend').querySelectorAll('[data-nu-wd]').forEach((b) => b.addEventListener('click', () => { st.nuWd = !st.nuWd; legend(); redraw(); }));
   hrLegend();
   $('#sBandLegend').innerHTML = BANDS.map((b) => `<span class="k"><span class="sw sq" style="background:${C().band[b]}"></span>${b}</span>`).join('') + `<span class="k"><span class="sw" style="background:${C().gold}"></span>this sample's alerts per night</span><span class="k"><span class="sw sq" style="background:${C().line}"></span>no data</span>`;
 }
@@ -1932,12 +1948,16 @@ const PRESETS = [
   { id: 'far', label: 'Farthest 20', pred: null, top: (a, b) => (Ob.dist[b] || 0) - (Ob.dist[a] || 0) },
   { id: 'near', label: 'Nearest 20', pred: null, top: (a, b) => (Ob.dist[a] || 1e99) - (Ob.dist[b] || 1e99) },
   { id: 'tour', label: 'Tour', pred: null },
+  { id: 'nu', label: 'Neutrinos since 2016', pred: null },
 ];
 function markPresets() { $('#sPresets').querySelectorAll('.btn').forEach((x) => { x.classList.toggle('on', x.dataset.p === st.preset); x.setAttribute('aria-pressed', String(x.dataset.p === st.preset)); }); }
 function runPreset(id) {
   stopTour();
   st.selT = -1;
   if (id === 'tonight' || st.preset === 'tonight') { st.sel = -1; lodKey = ''; lanPainted.ra = null; }
+  if (id === 'tonight' || id === 'all' || id === 'nu') { if (st.selNu >= 0) K.setUrl({ nu: null }); st.selNu = -1; }
+  if (id === 'nu') { st.nuOn = true; setProjection('sky', true); resetView(); }
+  lodKey = '';
   if (id === 'tonight') { setPlay(false); st.tween = null; st.t = T1 - 0.5; emberN = -1; }
   const p = PRESETS.find((x) => x.id === id);
   st.preset = id; st.groupsOn = new Set(GROUPS.map((_, i) => i));
@@ -1977,6 +1997,7 @@ function select(i, opts = {}) {
   if (!opts.keepTour) stopTour();
   const was = st.sel;
   st.sel = i;
+  if (st.selNu >= 0) { st.selNu = -1; K.setUrl({ nu: null }); lodKey = ''; }
   if (i !== was) pulseRibbon(i);
   K.setUrl({ obj: i >= 0 ? Ob.id[i] : null });
   renderCard(); redraw();
@@ -2041,6 +2062,8 @@ function renderCard() {
     if (st.selT >= 0) cardPlots = tn.renderTarget(body, st.selT); else tn.renderList(body);
     return;
   }
+  if (st.selNu >= 0 && NUm.alertOf(st.selNu)) { body.innerHTML = NUm.cardHtml(st.selNu, { now: nuNow(), all: st.nuAll }); wireNuCard(body); if (!NUm.NU.threads) { const k = st.selNu; NUm.loadThreads().then(() => { if (st.selNu === k) renderCard(); redraw(); }, () => {}); } return; }
+  if (st.preset === 'nu' && NUm.NU.ready) { body.innerHTML = NUm.historyHtml(); wireNuCard(body); return; }
   const i = st.sel;
   if (i < 0 && scS && !st.cardStories) {
     const top = [];
@@ -2053,10 +2076,12 @@ function renderCard() {
     }
     body.innerHTML = `<h3 class="ph">Most unusual right now</h3>
       <p class="cap">Chosen tonight from ${fmtN(N)} objects by rarity, outbursts, brightness, extremes and freshness.</p>
+      ${st.nuOn && NUm.NU.ready ? `${NUm.listHtml(nuEnd())}<p class="nu-k">Rubin alerts</p>` : ''}
       <ul class="hooks">${top.map((o) => `<li><button type="button" data-pick="${o}"><span class="sw" style="background:${gcol[grp[o]]}"></span><b>${esc(humanName(o))}</b>${SC.chipsHtml(chipsFor(o).slice(0, 2))}</button></li>`).join('')}
       <li><button type="button" class="solo" data-stories="1"><b class="lk">Objects from the stories ${icon('next')}</b></button></li></ul>`;
     body.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => select(+b.dataset.pick)));
     body.querySelector('[data-stories]').addEventListener('click', () => { st.cardStories = true; renderCard(); });
+    wireNuCard(body);
     return;
   }
   if (i < 0) {
@@ -2291,10 +2316,11 @@ function redraw() {
 
 function searchItems(q) {
   const v = q.trim().toLowerCase();
-  const out = [];
+  const out = v ? NUm.searchItems(q, (k) => { if (!st.nuOn) { st.nuOn = true; legend(); } selectNu(k, true); }, nuCol.nu || C().ink) : [];
   const seen = new Set(), fresh = (i) => { const k = Ob.name[i] || Ob.id[i]; if (seen.has(k)) return false; seen.add(k); return true; };
   if (!v) return S.featured.filter((f) => fresh(f.o)).slice(0, 8).map((f) => item(f.o));
-  for (let i = 0; i < N && out.length < 8; i++) {
+  const nuCount = out.length;
+  for (let i = 0; i < N && out.length < 8 + nuCount; i++) {
     const nm = (Ob.name[i] || '').toLowerCase();
     if ((nm.includes(v) || Ob.id[i].includes(v) || catOf(i).toLowerCase().includes(v) || famLabel(i).toLowerCase().includes(v)) && fresh(i)) out.push(item(i));
   }
@@ -2322,7 +2348,7 @@ function build() {
   ribS = setupCanvas($('#ribbon'), drawRibbon);
   hrS = setupCanvas($('#hr'), drawHr);
   wireSkyZoom();
-  pill = SC.makePill($('#skyTools'), { onToggle: toggleShowAll, onBack: () => runPreset('all') });
+  pill = SC.makePill($('#skyTools'), { onToggle: toggleShowAll, onBack: () => { if (st.selNu >= 0 && st.preset !== 'nu') { deselectNu(); resetView(); } else runPreset('all'); } });
   wireCanvas($('#ladder'), (x, y, r) => nearest(lx, ly, x, y, r, (i) => Ob.distMethod[i] >= 0 && Ob.dist[i] != null));
   wireHr();
   makeTimeDock();
@@ -2334,7 +2360,7 @@ function build() {
   const io = new IntersectionObserver((es) => { for (const e of es) onScreen[e.target.id === 'sky' ? 'sky' : e.target.id === 'ladder' ? 'ladder' : 'hr'] = e.isIntersecting; startPulses(); });
   ['#sky', '#ladder', '#hr'].forEach((q) => io.observe($(q)));
   document.addEventListener('visibilitychange', () => { if (document.hidden && st.playing) { st.wasPlaying = true; setPlay(false); } else if (!document.hidden && st.wasPlaying) { st.wasPlaying = false; if (entered) setPlay(true); } if (!document.hidden) startPulses(); });
-  K.onTheme(() => { if (!entered) { themeStale = true; return; } readColors(); makeSprites(); skyKey = ''; ladderKey = stageLad.key = ''; ribKey = ''; hrKey = ''; emberN = -1; legend(); census(); renderCard(); redraw(); });
+  K.onTheme(() => { nuCol = NUm.colors(); if (!entered) { themeStale = true; return; } readColors(); makeSprites(); skyKey = ''; ladderKey = stageLad.key = ''; ribKey = ''; hrKey = ''; emberN = -1; legend(); census(); renderCard(); redraw(); });
   legend(); census(); scaleText(); pulseCaption(); tonightChip();
   loadQuiet();
   built = true;
@@ -2363,6 +2389,7 @@ function enter(objId) {
   if (themeStale) { themeStale = false; readColors(); makeSprites(); skyKey = ''; ladderKey = stageLad.key = ''; ribKey = ''; hrKey = ''; emberN = -1; legend(); census(); }
   headerText();
   if (objId) { const i = Ob.id.indexOf(objId); if (i >= 0) st.sel = i; }
+  enterNu();
   dock.sync();
   [skyS, ladS, ribS, hrS].forEach((s) => s.resize());
   legend(); census(); renderCard();
@@ -2372,6 +2399,83 @@ function enter(objId) {
   if (!handled && !K.reduceMotion && params.has('play')) setPlay(true);
   startPulses();
 }
+let nuCol = {};
+const nuDay = (sec) => sec / 86400 + 40587 - OFF;
+const nuSec = (t) => (t + OFF - 40587) * 86400;
+const nuNow = () => Math.max(NUm.NU.built || 0, nuSec(T1));
+const nuEnd = () => (st.t >= T1 - 1.5 ? nuNow() : nuSec(st.t));
+const storyOn = () => !!(ext.story && ext.story.chapter);
+const nuActive = () => NUm.NU.ready && st.nuOn && proj.cur === 'sky' && !proj.anim && !tonightOn() && !storyOn();
+function nuP(f, s) {
+  return (ra, dec) => { const [l, b] = eq2gal(ra, dec), [u, v] = hammer(l, b), x = f.X(u), y = f.Y(v); return x < -80 || y < -80 || x > s.w + 80 || y > s.h + 80 ? null : [x, y]; };
+}
+function nuOpts() {
+  const hist = st.preset === 'nu';
+  const list = hist ? [] : NUm.recent(nuEnd()).slice(0, 6);
+  const sel = NUm.alertOf(st.selNu);
+  if (sel && !hist && !list.includes(sel)) list.push(sel);
+  return { col: nuCol, w: skyS ? skyS.w : 0, sk: Math.min(2, Math.sqrt(view.k)), hist, equator: hist, withdrawn: st.nuWd, list, sel: st.selNu, end: nuEnd(), spark: st.playing && !K.reduceMotion, dayNow: st.t, dayOf: nuDay, candCol: nuCol.nu, first: true };
+}
+function drawNu(g, s, f) {
+  if (!nuActive()) return;
+  if (!nuCol.nu) nuCol = NUm.colors();
+  if (st.preset === 'nu') { g.save(); g.fillStyle = C().bg; g.globalAlpha = 0.5; g.fillRect(0, 0, s.w, s.h); g.restore(); }
+  NUm.drawSky(g, nuP(f, s), nuOpts());
+}
+function nuScreen(i) {
+  if (!built || !skyS || !skyS.w || !nuActive()) return null;
+  const p = NUm.screenOfAlert(i, nuP(skyFrame(skyS), skyS));
+  if (!p || p[0] < 0 || p[1] < 0 || p[0] > skyS.w || p[1] > skyS.h) return null;
+  const r = skyS.cv.getBoundingClientRect();
+  return { x: r.left + p[0], y: r.top + p[1], color: nuCol.nu, sel: { nu: i } };
+}
+function selectNu(i, fly = true) {
+  const a = NUm.alertOf(i);
+  if (!a) return;
+  stopTour();
+  if (tonightOn()) runPreset('all');
+  if (proj.cur !== 'sky') setProjection('sky', true);
+  st.sel = -1; st.selNu = i; st.nuAll = false; st.nuOn = true;
+  lodKey = '';
+  K.setUrl({ obj: null, nu: a.named ? a.n : a.id });
+  legend(); renderCard(); redraw(); K.pingLadder();
+  if (fly) {
+    const pxDeg = baseFrame(skyS).sc * Math.SQRT2 * DEG, deg = NUm.regionDeg(a);
+    const k = clamp(skyS.h / 3 / Math.max(1e-3, 2 * deg * pxDeg), 4, KMAX);
+    const [l, b] = eq2gal(a.ra, a.dec);
+    zoomAnim(l, b, k, 1200);
+  }
+}
+function deselectNu() { st.selNu = -1; K.setUrl({ nu: null }); lodKey = ''; renderCard(); redraw(); K.pingLadder(); }
+function followNu(i) {
+  const a = NUm.alertOf(i);
+  if (!a || !a.geo) return false;
+  NUm.handoff.toEarth = i;
+  K.shell.setMode('earth');
+  return true;
+}
+function wireNuCard(body) {
+  body.querySelectorAll('[data-nu]').forEach((b) => b.addEventListener('click', () => selectNu(+b.dataset.nu, true)));
+  body.querySelectorAll('[data-nu-hist]').forEach((b) => b.addEventListener('click', () => { runPreset('nu'); showCard('stars'); }));
+  body.querySelectorAll('[data-nu-go]').forEach((b) => b.addEventListener('click', () => followNu(+b.dataset.nuGo)));
+  body.querySelectorAll('[data-nu-more]').forEach((b) => b.addEventListener('click', () => { st.nuAll = true; renderCard(); }));
+}
+function enterNu() {
+  if (!nuCol.nu) nuCol = NUm.colors();
+  const arrive = () => {
+    if (!entered) return;
+    const back = NUm.handoff.toSky;
+    if (back >= 0) { NUm.handoff.toSky = -1; selectNu(back, st.selNu !== back); return; }
+    const q = new URLSearchParams(location.search).get('nu');
+    if (q && st.selNu < 0) { const k = NUm.NU.byName.get(q.toLowerCase()); if (k != null) { selectNu(k, true); return; } }
+    legend(); if (st.sel < 0) renderCard(); redraw();
+  };
+  if (NUm.NU.ready) arrive(); else NUm.load().then(arrive, () => {});
+}
+NUm.keys.stars = () => {
+  if (!entered || st.selNu < 0) return false;
+  return followNu(st.selNu);
+};
 function leave() { lan.ra = null; st.tween = null; if (ext.story && ext.story.chapter) ext.story.exitStory(); entered = false; setPlay(false); stopTour(); K.hideTip(); }
 
 function zoomAnim(l, b, k, ms = 1200, done) {

@@ -13,7 +13,7 @@ ANTARES = 'https://api.antares.noirlab.edu/v1/loci'
 UA = 'observatory-data-refresh'
 MJD0 = datetime.date(1858, 11, 17)
 HISTORY_DAYS = 60
-STEPS = ['stars', 'asteroids', 'dm', 'showcase', 'tonight', 'earth', 'atmos', 'meteors']
+STEPS = ['stars', 'asteroids', 'dm', 'showcase', 'tonight', 'earth', 'atmos', 'meteors', 'neutrinos']
 ATMOS = [('clouds', 'atmos-clouds.json'), ('ozone', 'atmos-ozone.json'), ('cyclones', 'atmos-cyclones.json'), ('wind', 'atmos-wind.json'), ('flow', 'atmos-flow.json')]
 
 
@@ -140,6 +140,20 @@ def atmos_block():
     return out
 
 
+def neutrinos_block():
+    try:
+        with open(os.path.join(DATA, 'neutrinos.json'), encoding='utf-8') as f:
+            d = json.load(f)
+        src = d.get('source') or {}
+        alerts = d.get('alerts') or []
+        last = max(alerts, key=lambda a: a.get('t') or '') if alerts else {}
+        return {'built': d.get('built'), 'alerts': len(alerts), 'newest': last.get('n') or last.get('id'), 'newestT': last.get('t'),
+                'lastTableRow': src.get('lastTableRow'), 'lastCircular': src.get('lastCircular'), 'tableLagging': bool(src.get('tableLagging'))}
+    except Exception as e:
+        warn(f'health: could not read neutrinos.json ({e})')
+        return None
+
+
 def verdict(today, fink_last, antares_last, newest, steps, reachable):
     upstream = max([d for d in (fink_last, antares_last) if d], default=None)
     failed = [k for k, v in steps.items() if v in ('failure', 'fallback')]
@@ -189,7 +203,7 @@ def main():
     if args.fallbacks and os.path.exists(args.fallbacks):
         with open(args.fallbacks, encoding='utf-8') as f:
             fallbacks = {os.path.basename(x.strip()) for x in f if x.strip()}
-    for k, name in (('stars', 'stars.json'), ('asteroids', 'asteroids.json'), ('dm', 'cmb.json'), ('showcase', 'showcase.json'), ('tonight', 'tonight.json'), ('earth', 'earth.json'), ('atmos', 'atmos-ozone.json'), ('atmos', 'atmos-clouds.json'), ('atmos', 'atmos-cyclones.json'), ('atmos', 'atmos-wind.json'), ('atmos', 'atmos-flow.json'), ('meteors', 'meteors.json')):
+    for k, name in (('stars', 'stars.json'), ('asteroids', 'asteroids.json'), ('dm', 'cmb.json'), ('showcase', 'showcase.json'), ('tonight', 'tonight.json'), ('earth', 'earth.json'), ('atmos', 'atmos-ozone.json'), ('atmos', 'atmos-clouds.json'), ('atmos', 'atmos-cyclones.json'), ('atmos', 'atmos-wind.json'), ('atmos', 'atmos-flow.json'), ('meteors', 'meteors.json'), ('neutrinos', 'neutrinos.json'), ('neutrinos', 'neutrinos-threads.json')):
         if name in fallbacks:
             steps[k] = 'fallback'
 
@@ -212,6 +226,7 @@ def main():
         'verdict': verdict(today, fink_last, antares_last, newest, steps, reachable),
         'earth': earth_block(),
         'atmos': atmos_block(),
+        'neutrinos': neutrinos_block(),
         'links': {'rubin': 'https://rubinobservatory.org/for-scientists/rubin-101/live-status', 'fink': 'https://lsst.fink-portal.org/', 'antares': 'https://antares.noirlab.edu/'},
     }
     with open(os.path.join(DATA, 'health.json'), 'w', encoding='utf-8') as f:

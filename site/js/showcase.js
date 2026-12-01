@@ -95,7 +95,8 @@ export function makePill(host, { onToggle, onBack }) {
   let mode = 'show', lastSet = 0, pending = null;
   btn.addEventListener('click', () => (mode === 'back' ? onBack() : onToggle()));
   let tpl = '';
-  const apply = (t, b, m) => {
+  const apply = (t, b, m, plain) => {
+    if (plain) { txt.textContent = t; tpl = ''; btn.textContent = b; mode = m; lastSet = performance.now(); return; }
     const nums = t.match(NUM) || [], shape = t.replace(NUM, '#'), cells = txt.querySelectorAll('b');
     if (shape === tpl && cells.length === nums.length) nums.forEach((n, k) => tickNum(cells[k], n));
     else {
@@ -106,10 +107,10 @@ export function makePill(host, { onToggle, onBack }) {
   };
   return {
     el,
-    set(t, b, m) {
+    set(t, b, m, plain = false) {
       const now = performance.now();
       clearTimeout(pending);
-      if (now - lastSet >= 250 || m !== mode) apply(t, b, m);
+      if (now - lastSet >= 250 || m !== mode || plain) apply(t, b, m, plain);
       else pending = setTimeout(() => apply(t, b, m), 250 - (now - lastSet));
     },
   };

@@ -14,6 +14,7 @@ import { icon } from './icons.js';
 import { floorDrawn } from './curtain.js';
 import * as AT from './atmos.js';
 import * as MET from './meteors.js';
+import * as NUm from './neutrinos.js';
 import { setFloor } from './ladder.js';
 
 const [E, LT, AU] = await Promise.all([K.loadJson('data/earth.json'), K.loadJson('data/earth-lightning.json'), K.loadJson('data/earth-aurora.json').catch(() => null)]);
@@ -182,6 +183,7 @@ const st = {
   t: M.defaultT || T0, playing: false, speed: 900, live: false, lightA: 1, liveFade: null,
   sel: null, hover: null, emph: { light: 1, aurora: 1, hatch: 1, others: 1, dayTint: 0, focus: -1 }, stopAt: null,
 };
+let nuSt = null, nuCol = null;
 const view = { lat: (M.defaultView || [0, -60])[0], lon: (M.defaultView || [0, -60])[1], k: 1, tween: null };
 const phoneQ = matchMedia('(max-width: 699.98px)');
 const compactQ = matchMedia('(max-width: 699.98px), (min-width: 700px) and (max-height: 520px)');
@@ -568,6 +570,8 @@ function budget(speed = st.speed) {
 function pillText() {
   if (!pill) return;
   const phone = box.w < 600;
+  const na = nuSt && NUm.alertOf(nuSt.i);
+  if (na) { pill.set(phone ? na.name : `${na.name} · through the Earth · ${NUm.dayStr(na.tS)} ${NUm.hhmm(na.tS)} UTC`, phone ? '↑ Sky' : '↑ Back to the sky', 'back', true); return; }
   if (st.live) { pill.set(phone ? 'No lightning after the nightly update' : `No lightning after ${hhmm(T1)} UTC · it arrives with tonight's update`, '', 'live'); return; }
   const total = fmtM(M.flashes || 0);
   if (stats.level === 'L1' && stats.sub <= 1) pill.set(phone ? '1 in 8 stored, all drawn' : '1 in 8 stored, all drawn', 'Why?', 'why');
@@ -996,7 +1000,7 @@ function metView() {
   return { b: basis, cx: box.cx, cy: box.cy, r: Rk(), w: box.w, h: box.h, dark: c.dark, phone: box.phone, moving: !!view.tween, sel: st.sel && st.sel.type === 'meteor' ? st.sel.k : -1, gold: c.dark ? c.gold : c.goldInk, ink: c.ink, ink2: c.ink2, meteor: tokens.meteor, alpha: wrapAlpha };
 }
 function drawMeteors(g) {
-  if (!metOn()) return;
+  if (!metOn() || nuSt) return;
   const v = metView();
   if (v.sel >= 0) MET.drawNoCameras(g, v, invert, `${viewKey()}|${v.dark}`, box.w, box.h, 1);
   MET.draw(g, v);
@@ -1046,6 +1050,7 @@ function drawOverlay(now) {
   drawWinds(g);
   drawCyclones(g);
   drawFrameBits(g);
+  drawNu(g, now);
   if (!box.phone) {
     text(g, fmtUtc(st.live ? nowS() : st.t), 16, box.h - 30, { size: 16, weight: 600, color: c.ink, halo: true });
     text(g, provenanceLine(), 16, box.h - 12, { size: 12, color: c.ink3, halo: true });
@@ -1110,7 +1115,7 @@ function frame(ts) {
   while (drawnLog.length && drawnLog[0] < performance.now() - 1000) drawnLog.shift();
   stats.drawnPerSec = drawnLog.length;
   heroTick(ts);
-  const busy = st.playing || st.live || view.tween || active.length || eggList.length || moving || st.liveFade;
+  const busy = st.playing || st.live || view.tween || active.length || eggList.length || moving || st.liveFade || nuMoving();
   if (busy) raf = requestAnimationFrame(frame);
   else idleSleep();
 }
@@ -1119,6 +1124,7 @@ function redraw() { glDirty = true; loop(); K.pingLadder(); }
 let stripFocus = false;
 export function ladder() {
   if (!built) return null;
+  if (nuSt) return { band: [5, 1.6e6], view: [8, 300], rest: 110, sel: { km: 0, below: 1.95, comovingKm: null, z: null, label: 'IceCube', how: 'measured', words: 'IceCube, 1.45 to 2.45 km under the South Pole ice', note: 'under the ice' }, thread: true };
   const em = st.emph, auroraOnly = em.aurora > 1 && em.light < 1;
   const l1 = stripFocus || st.live;
   let sel = null;
@@ -1172,6 +1178,7 @@ function syncTime() {
   if (h !== lastHourUi) { lastHourUi = h; regionCursor(); cycPanel(); if (!st.sel) renderCard(); }
 }
 function setPlay(p) {
+  if (p && nuSt) endNu(false);
   if (p) stopGlide();
   if (p && st.live) setLive(false);
   st.playing = p;
@@ -1223,6 +1230,7 @@ function glideT(t) {
   glide.job = tween({ from: st.t, to, dur: DUR.base, curve: 'out', step: (v) => { st.t = v; glDirty = true; loop(); }, done: () => { glide.job = null; active.length = 0; syncTime(); redraw(); } });
 }
 function setT(t) {
+  if (nuSt) endNu(false);
   stopGlide();
   if (st.live) setLive(false);
   wrapAt = 0; wrapAlpha = 1; st.stopAt = null;
@@ -1230,6 +1238,7 @@ function setT(t) {
   glDirty = true; syncTime(); redraw();
 }
 function setLive(on) {
+  if (on && nuSt) endNu(false);
   if (on === st.live) return;
   st.live = on;
   if (on) {
@@ -1451,6 +1460,7 @@ function hover(p, e) {
   K.showTip(rows.join('<br>'), e.clientX, e.clientY);
 }
 function click(p, touch) {
+  if (nuSt) endNu(true);
   const cy = hitCyclone(p[0], p[1], 20);
   if (cy) { selectCyclone(cy.key, false); return; }
   if (metOn()) {
@@ -1909,6 +1919,12 @@ function renderCard() {
   rateS = null; heroT = -1;
   const body = $('#eCardBody');
   if (!body) return;
+  if (nuSt && NUm.alertOf(nuSt.i)) {
+    const a = NUm.alertOf(nuSt.i);
+    body.innerHTML = NUm.earthCardHtml(nuSt.i, { place: a.geo && a.geo.place, onLand: !!(a.geo && a.geo.land) });
+    body.querySelectorAll('[data-nu-back]').forEach((b) => b.addEventListener('click', backToSky));
+    return;
+  }
   const s = st.sel;
   body.innerHTML = !s ? cardRightNow() : s.type === 'storm' ? cardStorm(s.i) : s.type === 'place' ? cardPlace(s.lat, s.lon) : s.type === 'ozone' ? cardOzone() : s.type === 'cyclone' ? cardCyclone(s.key) : s.type === 'meteor' ? MET.cardHtml(s.k, { provMark, solarTime }) : cardAurora(s.hemi);
   if (!s) tickCard(body); else cardShown.clear();
@@ -2475,7 +2491,7 @@ async function build() {
   G = EG.initGl($('#earthGl'));
   if (G) { EG.uploadImage(G, 0, imgs.lights); EG.uploadImage(G, 1, imgs.land); EG.uploadOzone(G, AT.OZ ? AT.OZ.mask : new Uint8Array(4), AT.OZ ? AT.OZ.w : 2, AT.OZ ? AT.OZ.h : 2); $('#earthGl').addEventListener('snapshot', drawGl); }
   else glFail = 'WebGL is not available here, so the globe is drawn once per view without the aurora shells.';
-  pill = SC.makePill($('#eTools'), { onToggle: toggleWhy, onBack: toggleWhy });
+  pill = SC.makePill($('#eTools'), { onToggle: toggleWhy, onBack: () => (nuSt ? backToSky() : toggleWhy()) });
   whyEl = document.createElement('div');
   whyEl.className = 'ewhy'; whyEl.hidden = true; whyEl.id = 'eWhy';
   whyEl.textContent = 'About 15 flashes a second fall in GLM’s view. Drawing all of them would be a white blur, so the map draws about 30 a second and the violet haze shows them all. Zoom in to draw more.';
@@ -2499,8 +2515,67 @@ async function build() {
 }
 function toggleWhy() { whyEl.hidden = !whyEl.hidden; }
 
+function startNu(i) {
+  const a = NUm.alertOf(i), v = NUm.earthView(i);
+  if (!a || !v) return;
+  if (st.live) setLive(false);
+  if (st.playing) setPlay(false);
+  stopGlide();
+  nuSt = { i, prevT: st.t, prevLight: st.emph.light, t0: 0 };
+  nuCol = NUm.colors();
+  st.sel = null; st.emph.light = 0; st.t = a.tS; active.length = 0; glDirty = true;
+  K.setUrl({ obj: null });
+  renderCard(); pillText(); K.pingLadder();
+  if (dock) dock.update();
+  flyTo(v[0], v[1], v[2], () => { if (nuSt && nuSt.i === i) { nuSt.t0 = performance.now(); loop(); } });
+}
+function endNu(restore) {
+  const n = nuSt;
+  if (!n) return;
+  nuSt = null;
+  st.emph.light = n.prevLight;
+  if (restore) st.t = clamp(n.prevT, T0, T1);
+  glDirty = true;
+  if (dock) dock.update();
+  pillText(); renderCard(); K.pingLadder(); loop();
+}
+function backToSky() {
+  if (!nuSt) return false;
+  NUm.handoff.toSky = nuSt.i;
+  K.shell.setMode('stars');
+  return true;
+}
+function nuProgress(now) {
+  if (!nuSt || !nuSt.t0) return 0;
+  return K.reduceMotion ? 1 : clamp((now - nuSt.t0) / NUm.pathMs(), 0, 1);
+}
+function nuPulse(now) {
+  if (!nuSt || !nuSt.t0 || K.reduceMotion) return 1;
+  return clamp((now - nuSt.t0 - NUm.pathMs()) / DUR.travel, 0, 1);
+}
+function nuMoving() { const n = performance.now(); return !!nuSt && (!nuSt.t0 || nuPulse(n) < 1); }
+function drawNu(g, now) {
+  if (!nuSt) return;
+  if (!nuCol) nuCol = NUm.colors();
+  const a = NUm.alertOf(nuSt.i);
+  NUm.drawEarth(g, {
+    i: nuSt.i, projV, col: nuCol, progress: nuProgress(now), pulse: nuPulse(now), phone: box.w < 600, w: box.w,
+    cap: capA() > 0.5 ? { c: box.capS, proj: (la, lo) => capProj(-1, la, lo, st.t) } : null, capR: box.capR,
+    place: a && a.geo && a.geo.place, onLand: !!(a && a.geo && a.geo.land),
+  });
+}
+NUm.keys.earth = () => (entered && nuSt ? backToSky() : false);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || !nuSt || !entered || document.body.dataset.mode !== 'earth') return;
+  e.preventDefault();
+  backToSky();
+});
+K.onTheme(() => { nuCol = null; });
+
 async function enter(objId) {
   entered = true;
+  const nuGo = NUm.handoff.toEarth;
+  NUm.handoff.toEarth = -1;
   if (!built) {
     await build();
   }
@@ -2513,6 +2588,7 @@ async function enter(objId) {
   if (tp) { const v = /^\d+$/.test(tp) ? +tp : Date.parse(tp) / 1000; if (Number.isFinite(v)) st.t = clamp(v, T0, T1); }
   requestAnimationFrame(() => {
     layout(); makeBasis(); stripS.resize(); renderCard(); scalesRow(); syncTime();
+    if (nuGo >= 0 && NUm.alertOf(nuGo)) { startNu(nuGo); redraw(); return; }
     if (params.has('live')) setLive(true);
     else if (!K.reduceMotion && (params.has('play') || (!tp && !objId && !params.has('pause')))) setPlay(true);
     redraw();
@@ -2526,6 +2602,7 @@ async function enter(objId) {
   if (MET.M.ready) onMeteors(); else MET.load().then(onMeteors, () => layersUi());
 }
 function leave() {
+  if (nuSt) endNu(true);
   entered = false; stopGlide(); setPlay(false); live.stop(); K.hideTip(); idleStop();
   if (cycLive.timer) { clearInterval(cycLive.timer); cycLive.timer = 0; }
   if (cycLive.ctl) cycLive.ctl.abort();
