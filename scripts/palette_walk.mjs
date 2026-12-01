@@ -20,7 +20,7 @@ const ROWS = [
   ['Showcase pill', 'show all', 'act:pill', `pillChanged()`],
   ['A sample of Rubin alerts, not the survey (info)', 'about', 'act:about', `shown('#starsInfo .honest')`],
   ['Sources and credits', 'credits', 'act:credits', `shown('#starsCredits')`],
-  ['View menu', 'views and filters', 'key:Views and filters', `shown('#starsView')`],
+  ['View menu', 'guided views', 'key:Guided views', `shown('#starsView')`],
   ['Stars preset: Tonight', 'tonight', 'view:stars:tonight', `document.querySelector('#sPresets [data-p="tonight"]').classList.contains('on')`],
   ['Stars preset: Tour', 'tour', 'view:stars:tour', `document.querySelector('#sPresets [data-p="tour"]').classList.contains('on')`],
   ['Stars preset: Halo RR Lyrae', 'halo rr', 'view:stars:halo', `document.querySelector('#sPresets [data-p="halo"]').classList.contains('on')`],

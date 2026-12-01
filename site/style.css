@@ -1585,3 +1585,4 @@ body.zen .ltools > *, .drawer-open > .map-wrap > .ltools > * { pointer-events: n
   .e-wrap > .ltools > .lzoom { left: 0; right: 0; width: max-content; margin: 0 auto; }
   .sc-stage > .e-wrap:has(> .ecloud:not([hidden])) .lzoom { bottom: calc(var(--ecloud-h, 0px) + 14px); }
 }
+@media (max-width: 379.98px) { .hud .hb-view > svg.ic:first-child { display: none; } }
