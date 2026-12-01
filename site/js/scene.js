@@ -42,6 +42,7 @@ export function sceneHtml(m, o) {
       ${o.canvas}
       <div class="hud">
         <div class="hud-l">
+          ${o.lead || ''}
           <button type="button" class="btn glass hb-view" aria-haspopup="dialog" aria-expanded="false" aria-controls="${m}View" aria-label="Guided views">${ICON.views}<span class="hb-k">View</span><span class="hb-t">${esc(o.views.first)}</span>${ICON.chev}</button>
           ${pop(`${m}View`, 'Guided views', views, 'pop-view')}
           <div class="pill-host"${o.pillId ? ` id="${o.pillId}"` : ''}></div>

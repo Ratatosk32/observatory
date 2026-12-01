@@ -1609,3 +1609,4 @@ body.zen .ltools > *, .drawer-open > .map-wrap > .ltools > * { pointer-events: n
 .scene { --hudn: 3; }
 .scene[data-floor="stars"] { --hudn: 4; }
 @media (max-width: 699.98px) { .hb-card { display: none; } }
+.hud-l > .proj-switch { position: relative; left: auto; bottom: auto; transform: none; flex: none; }
