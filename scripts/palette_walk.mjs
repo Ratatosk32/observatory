@@ -53,7 +53,7 @@ const ROWS = [
   ['Dark matter cluster card', 'ACT-CL J', '@obj', `window.Observatory.dm.state.sel != null && window.Observatory.dm.state.sel >= 0`],
   ['Earth presets', 'northern lights', 'view:earth:north', `document.body.dataset.mode === 'earth' && document.querySelector('#ePresets [data-p="north"]').classList.contains('on')`],
   ['Earth live', 'live space', 'earth:live', `window.Observatory.earth.state.live === !window.__before`, `!!window.Observatory.earth.state.live`],
-  ['Earth clouds', 'clouds', 'earth:clouds', `document.querySelector('#eClouds').getAttribute('aria-pressed') === 'true'`],
+  ['Earth clouds', 'clouds', 'earth:clouds', `document.querySelector('#eClouds').getAttribute('aria-checked') === 'true'`],
   ['Earth space-weather lanes', 'space weather', 'inst:earth:Space weather', `shown('.e-sw')`],
   ['Earth regions', 'regions', 'inst:earth:Regions', `shown('.e-reg')`],
   ['Earth fly to a region', 'north america', 'earth:reg:na', `window.Observatory.earth.view.k >= 1.9`],

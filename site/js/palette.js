@@ -34,7 +34,7 @@ const INST_KW = {
   Meters: 'significance sigma lensing test verdict needle', 'The story so far': 'narrative beats',
   'Space weather': 'solar wind kp bz aurora power x-rays flares swpc scales lanes', Regions: 'lightning countries flashes per region',
 };
-const GROUPS = ['Recent', 'Worth a look', 'Objects', 'Go to a floor', 'Guided views', 'Stories', 'Instruments', 'Actions', 'Objects on other floors', 'Search other floors'];
+const GROUPS = ['Recent', 'Worth a look', 'Objects', 'Go to a floor', 'Guided views', 'Stories', 'Charts', 'Actions', 'Objects on other floors', 'Search other floors'];
 const RECENT_KEY = 'observatory-palette-recent';
 
 let box = null, scrim = null, input = null, list = null, status = null, items = [], act = 0, opener = null, index = null, indexLoading = null, lastQ = '';
@@ -221,7 +221,7 @@ function stories() {
 }
 function instruments() {
   const out = [];
-  for (const m of FLOOR_ORDER) for (const [label] of INSTRUMENTS[m]) out.push({ id: `inst:${m}:${label}`, g: 'Instruments', label, kw: `instrument chart panel ${INST_KW[label] || ''}`, m, tag: TAG[m], run: () => openInstrument(m, label) });
+  for (const m of FLOOR_ORDER) for (const [label] of INSTRUMENTS[m]) out.push({ id: `inst:${m}:${label}`, g: 'Charts', label, kw: `instrument chart panel ${INST_KW[label] || ''}`, m, tag: TAG[m], run: () => openInstrument(m, label) });
   return out;
 }
 function floors() {
@@ -297,7 +297,7 @@ function collect(raw) {
     }
     out.push(...objects('', ''));
     out.push(...pool.filter((it) => it.g === 'Go to a floor'));
-    out.push(...pool.filter((it) => (it.g === 'Guided views' || it.g === 'Instruments' || it.g === 'Stories') && it.m === here));
+    out.push(...pool.filter((it) => (it.g === 'Guided views' || it.g === 'Charts' || it.g === 'Stories') && it.m === here));
     out.push(...pool.filter((it) => it.g === 'Actions' && (!it.m || it.m === here) && !it.id.startsWith('earth:reg:') && !it.id.startsWith('stars:fam:') && !it.id.startsWith('ast:cls:')));
     return out;
   }
@@ -305,7 +305,7 @@ function collect(raw) {
   for (const it of pool) { const s = rate(it, q); if (s > 0) out.push({ ...it, score: s }); }
   out.push(...elsewhere(q));
   if (!index) loadIndex();
-  const cap = { 'Guided views': 8, Stories: 6, Instruments: 6, Actions: 8, 'Go to a floor': 4 };
+  const cap = { 'Guided views': 8, Stories: 6, Charts: 6, Actions: 8, 'Go to a floor': 4 };
   const grouped = GROUPS.map((g) => out.filter((it) => it.g === g).sort((a, b) => b.score - a.score).slice(0, cap[g] || 7)).flat();
   return [...grouped, ...searchOthers(raw)];
 }
@@ -347,7 +347,7 @@ function build() {
   scrim.className = 'pl-scrim';
   scrim.hidden = true;
   scrim.innerHTML = `<div class="pl-box" role="dialog" aria-modal="true" aria-label="Search and commands">
-    <div class="pl-field">${SEARCH_IC}<input type="text" role="combobox" aria-expanded="true" aria-controls="plList" aria-autocomplete="list" aria-label="Search objects, views, stories, instruments and actions" placeholder="Objects, views, stories, instruments, settings…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"><button type="button" class="btn icon quiet sm pl-esc" aria-label="Close"><kbd>Esc</kbd></button></div>
+    <div class="pl-field">${SEARCH_IC}<input type="text" role="combobox" aria-expanded="true" aria-controls="plList" aria-autocomplete="list" aria-label="Search objects, views, stories, charts and actions" placeholder="Objects, views, stories, charts, settings…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"><button type="button" class="btn icon quiet sm pl-esc" aria-label="Close"><kbd>Esc</kbd></button></div>
     <ul id="plList" role="listbox" aria-label="Results"></ul>
     <p class="pl-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>${MOD}</kbd><kbd>K</kbd> or <kbd>/</kbd> from anywhere</span><button type="button" class="pl-keys">All shortcuts <kbd>?</kbd></button></p>
     <p class="sr" aria-live="polite"></p></div>`;

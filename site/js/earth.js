@@ -1,6 +1,6 @@
 import * as K from './kit.js';
 import { smoothstep as smooth, DUR, ease, tween, ticker, popFrom } from './motion.js';
-import { sceneHtml, wireScene } from './scene.js';
+import { sceneHtml, wireScene, layerBar } from './scene.js';
 import { dockHtml, makeDock } from './dock.js';
 import * as SC from './showcase.js';
 import * as SKY from './skycalc.js';
@@ -32,9 +32,10 @@ const LI_ON = COV.some((c) => c.id === 'MTI1' && c.state !== 'off');
 const LI_STATE = (M.li && M.li.state) || 'off';
 const TOPS = AT.cloudTops(CELLS);
 const LAYER_KEY = 'observatory.earth.layers';
-const LAYER_DEFAULT = { meteors: true, ozone: true, cyclones: true, winds: true, flow: false };
+const LAYER_DEFAULT = { aurora: true, lightning: true, meteors: true, ozone: true, cyclones: true, winds: true, flow: false };
 const layers = (() => { try { return { ...LAYER_DEFAULT, ...JSON.parse(localStorage.getItem(LAYER_KEY) || '{}') }; } catch { return { ...LAYER_DEFAULT }; } })();
-const layerOn = (id) => !!layers[id];
+let layerPre = {};
+const layerOn = (id) => !!(id in layerPre ? layerPre[id] : layers[id]);
 let CYC = AT.buildCyclones(null);
 const cycLive = { at: 0, timer: 0, ctl: null, ok: null };
 let cycList = [], cycLabels = [];
@@ -407,7 +408,7 @@ function drawGl() {
     globe: [box.cx * d, box.cy * d, Rk() * d], view: [view.lat * DEG, view.lon * DEG],
     capN: [box.capN[0] * d, box.capN[1] * d, box.capR * d], capS: [box.capS[0] * d, box.capS[1] * d, box.capR * d], capA: capA(),
     sun: [sd * DEG, sl * DEG], ovMix: a ? a.mix : 0, ovShift: a ? [a.shiftA, a.shiftB] : [0, 0],
-    aurGain: (a ? 1 : 0) * em.aurora * (st.live || !wrapAt ? 1 : 0.4 + 0.6 * wrapAlpha), hatchA: em.hatch * (C().dark ? 1 : 1.15), dayTint: em.dayTint, dpr: d,
+    aurGain: (a ? 1 : 0) * layerMix.aurora * em.aurora * (st.live || !wrapAt ? 1 : 0.4 + 0.6 * wrapAlpha), hatchA: em.hatch * (0.4 + 0.6 * layerMix.lightning) * (C().dark ? 1 : 1.15), dayTint: em.dayTint, dpr: d,
     cov: [covVec(0), covVec(1), covVec(2)], colors: glCol, dark: C().dark, twilight: C().dark ? 1 : 0, cloudA: clouds.on && clouds.ready ? clouds.alpha : 0, ozoneA: AT.OZ && AT.OZ.hole && layerOn('ozone') ? 1 : 0,
   });
   lastSunPx = [sd, sl, view.k];
@@ -590,6 +591,7 @@ function pillText() {
   const phone = box.w < 600;
   const na = nuSt && NUm.alertOf(nuSt.i);
   if (na) { pill.set(phone ? na.name : `${na.name} · through the Earth · ${NUm.dayStr(na.tS)} ${NUm.hhmm(na.tS)} UTC`, phone ? '↑ Sky' : '↑ Back to the sky', 'back', true); return; }
+  if (!layerOn('lightning')) { pill.set('Lightning is off', 'Show', 'back', true); return; }
   if (st.live) { pill.set(phone ? 'No lightning after the nightly update' : `No lightning after ${hhmm(T1)} UTC · it arrives with tonight's update`, '', 'live'); return; }
   const total = fmtM(M.flashes || 0);
   if (stats.level === 'L1' && stats.sub <= 1) pill.set(phone ? '1 in 8 stored, all drawn' : '1 in 8 stored, all drawn', 'Why?', 'why');
@@ -770,7 +772,7 @@ function drawElves(g, x, y, dir, um, z, age, r, dk) {
 }
 
 function stormLabels(list) {
-  const where = (s, d) => `${Math.abs(s.lat).toFixed(d)}° ${s.lat >= 0 ? 'N' : 'S'}, ${Math.abs(s.lon).toFixed(d)}° ${s.lon >= 0 ? 'E' : 'W'}`;
+  const where = (s, d) => `${Math.abs(s.lat).toFixed(d)}° ${s.lat >= 0 ? 'N' : 'S'}, ${Math.abs(s.lon).toFixed(d)}° ${s.lon >= 0 ? 'E' : 'W'}`;
   const twins = (labels) => labels.map((x) => labels.filter((y) => y === x).length > 1);
   let labels = list.map((s) => CELLS[s.i].name);
   for (const d of [0, 1, 2]) { const dup = twins(labels); labels = labels.map((x, k) => (dup[k] ? `${CELLS[list[k].i].name}, ${where(list[k], d)}` : x)); }
@@ -810,7 +812,7 @@ function drawTrack(g, c, i) {
   g.globalAlpha = 1;
 }
 function drawRings(g) {
-  const list = st.live ? [] : stormsNow(st.t);
+  const list = st.live || !layerOn('lightning') ? [] : stormsNow(st.t);
   ringList = [];
   const a0 = st.lightA * wrapAlpha;
   g.strokeStyle = tokens.ember; g.lineWidth = 1;
@@ -1008,16 +1010,22 @@ function drawOzoneMarks(g, cc, ca) {
   g.globalAlpha = ca;
 }
 function provenanceLine() {
+  const bits = [];
   if (st.live) {
-    const v = liveGrid ? `aurora: OVATION, live, valid ${hhmm(liveGrid.valid)}` : AUR ? `aurora: OVATION run ${hhmm(AUR.obs)}, turned with the Sun` : 'aurora: no model run';
-    return `${v} · no lightning after ${hhmm(T1)}`;
+    if (layerOn('aurora')) bits.push(liveGrid ? `aurora: OVATION, live, valid ${hhmm(liveGrid.valid)}` : AUR ? `aurora: OVATION run ${hhmm(AUR.obs)}, turned with the Sun` : 'aurora: no model run');
+    if (layerOn('lightning')) bits.push(`no lightning after ${hhmm(T1)}`);
+  } else {
+    if (layerOn('aurora')) bits.push(AUR ? `aurora: OVATION run ${hhmm(AUR.obs)}, turned with the Sun to ${hhmm(st.t)}` : 'aurora: no model run kept');
+    if (layerOn('lightning')) bits.push(`lightning: ${LI_ON ? 'GLM and MTG LI' : 'GLM'}, 1 h trail`);
   }
-  const a = AUR ? `aurora: OVATION run ${hhmm(AUR.obs)}, turned with the Sun to ${hhmm(st.t)}` : 'aurora: no model run kept';
-  return `${a} · lightning: ${LI_ON ? "GLM and MTG LI" : "GLM"}, 1 h trail${metOn() ? ' · meteors: GMN, all of last night' : ''}`;
+  if (metOn()) bits.push('meteors: GMN, all of last night');
+  return bits.join(' · ') || 'aurora and lightning are switched off in Layers';
 }
 function provenanceShort() {
-  if (st.live) return liveGrid ? `aurora: OVATION live, valid ${hhmm(liveGrid.valid)}` : 'aurora: OVATION, turned with the Sun';
-  return `aurora: model run ${AUR ? hhmm(AUR.obs) : 'none'} · lightning: ${LI_ON ? 'GLM, MTG LI' : 'GLM'}, 1 h trail`;
+  const bits = [];
+  if (layerOn('aurora')) bits.push(st.live ? (liveGrid ? `aurora: OVATION live, valid ${hhmm(liveGrid.valid)}` : 'aurora: OVATION, turned with the Sun') : `aurora: model run ${AUR ? hhmm(AUR.obs) : 'none'}`);
+  if (layerOn('lightning') && !st.live) bits.push(`lightning: ${LI_ON ? 'GLM, MTG LI' : 'GLM'}, 1 h trail`);
+  return bits.join(' · ');
 }
 const metOn = () => MET.M.ready && layerOn('meteors');
 function metView() {
@@ -1057,10 +1065,11 @@ function drawOverlay(now) {
   const g = ov, c = C();
   g.clearRect(0, 0, box.w, box.h);
   drawFlow(g, now);
-  if (!st.live || st.lightA > 0) {
+  const la = layerMix.lightning;
+  if (la > 0 && (!st.live || st.lightA > 0)) {
     const h = hourOf(st.t), f = clamp((st.t - T0) / 3600 - h, 0, 1);
     const hA = buildHaze(h), hB = h + 1 < HOURS ? buildHaze(h + 1) : null;
-    const base = (c.dark ? 0.55 : 0.65) * st.lightA * st.emph.light * wrapAlpha;
+    const base = (c.dark ? 0.55 : 0.65) * st.lightA * st.emph.light * wrapAlpha * la;
     g.save();
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
     g.globalAlpha = base * (hB ? 1 - f : 1); g.drawImage(hA, 0, 0, box.w, box.h);
@@ -1069,8 +1078,7 @@ function drawOverlay(now) {
     drawEmbers(g);
   }
   drawMeteors(g);
-  drawFlashes(g, now);
-  drawEggs(g, now);
+  if (layerOn('lightning')) { drawFlashes(g, now); drawEggs(g, now); }
   drawRings(g);
   drawWinds(g);
   drawCyclones(g);
@@ -1238,9 +1246,9 @@ function makeTimeDock() {
     },
     paint: {
       domain: () => [T0, tEnd()], solid: () => [T0, T1], outAfter: 'after the nightly update',
-      bars: () => (binsV = binsV || flashBins()), bin: 900, scale: 'sqrt', barColor: () => tokens.ember || K.C.ink3, cursorColor: () => K.C.goldInk, ticks: 'hour',
+      bars: () => (binsV = binsV || flashBins()), bin: 900, scale: 'sqrt', barColor: () => (layerOn('lightning') && tokens.ember) || K.C.ink3, cursorColor: () => K.C.goldInk, ticks: 'hour',
       lane: () => ({ pts: allSeries().bz, gap: 900, step: 300, label: 'Bz', lim: (pts) => (pts.some((p) => Math.abs(p[1]) > 10) ? 30 : 10) }),
-      key: () => `${Math.floor(nowS() / 60)}|${allSeries() && seriesCache.key}|${tokens.ember}`,
+      key: () => `${Math.floor(nowS() / 60)}|${allSeries() && seriesCache.key}|${tokens.ember}|${layerOn('lightning')}`,
     },
   });
 }
@@ -1313,31 +1321,36 @@ function zoomAt(px, py, f) {
 }
 function zoomUi() {
   const r = $('#eZoomReset');
-  if (r) r.hidden = view.k <= 1.01;
+  if (r && r.hidden !== view.k <= 1.01) { r.hidden = view.k <= 1.01; const lb = layerBar('earth'); if (lb) lb.fit(); }
   layersUi();
 }
+const LAYER_IDS = ['aurora', 'meteors', 'ozone', 'lightning', 'cyclones', 'clouds', 'flow', 'winds'];
 function layersUi() {
-  const b = $('#eLayers'), z = $('#earthRoot .ezoom'), p = $('#eLayersPop .pop-body'), rs = $('#eZoomReset');
-  if (!b || !z || !p) return;
-  if (compactQ.matches) { if (rs.parentElement !== p) p.append(rs); }
-  else if (rs.parentElement !== z) { z.insertBefore(rs, b); setLayers(false); }
-  for (const r of p.querySelectorAll('.lrow[data-layer]')) {
-    const id = r.dataset.layer, off = layerOff(id);
-    r.setAttribute('aria-checked', String(id === 'clouds' ? clouds.on : !off && layerOn(id)));
-    r.setAttribute('aria-disabled', String(!!off));
-    const sm = r.querySelector('.lsrc');
-    if (sm) sm.textContent = layerSrc(id);
+  const lb = layerBar('earth');
+  if (!lb) return;
+  for (const id of LAYER_IDS) {
+    const off = layerOff(id);
+    lb.set(id, { on: id === 'clouds' ? clouds.on : !off && layerOn(id), off: !!off, src: layerSrc(id) });
   }
   const lv = $('#eFlowLvl');
-  if (lv) { lv.hidden = !layerOn('flow'); lv.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.lvl === flowLvl()))); }
+  if (lv) lv.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.lvl === flowLvl())));
 }
-const LAYER_ROWS = [
-  ['meteors', 'Meteors', 'nightly'], ['cyclones', 'Cyclones', 'live'], ['ozone', 'Ozone hole', 'nightly'], ['winds', 'Ocean winds', 'nightly'], ['clouds', 'Clouds', 'live'], ['flow', 'Wind flow', 'model'],
-];
-function layerRowsHtml() {
-  return LAYER_ROWS.map(([id, name, mk]) => `<button class="lrow" type="button" role="switch" aria-checked="false" data-layer="${id}"${id === 'clouds' ? ' id="eClouds"' : ''}><span class="lsw"></span><span class="lt"><b>${name}</b>${mk === 'model' ? '<span class="prov model">◆</span>' : `<span class="prov ${mk}"></span>`}<small class="lsrc"></small></span></button>${id === 'flow' ? '<div class="seg sm" id="eFlowLvl" role="radiogroup" aria-label="Wind flow level" hidden><button type="button" role="radio" data-lvl="sfc" title="10 m above the ground">Surface</button><button type="button" role="radio" data-lvl="jet" title="250 hPa, about 10 km up">Jet stream</button></div>' : ''}`).join('');
+const layerMix = { aurora: 1, lightning: 1 };
+let mixRaf = 0;
+function mixLayers() {
+  mixRaf = 0;
+  let more = false;
+  for (const id of ['aurora', 'lightning']) {
+    const to = layerOn(id) ? 1 : 0, d = to - layerMix[id];
+    if (!d) continue;
+    layerMix[id] = K.reduceMotion || Math.abs(d) < 0.08 ? to : layerMix[id] + Math.sign(d) * 0.08;
+    if (layerMix[id] !== to) more = true;
+  }
+  glDirty = true; redraw();
+  if (more) mixRaf = requestAnimationFrame(mixLayers);
 }
 function layerOff(id) {
+  if (nuSt && (id === 'lightning' || id === 'cyclones') && (st.t < T0 || st.t > T1)) return true;
   if (id === 'meteors') return !MET.M.ready;
   if (id === 'ozone') return !AT.OZ;
   if (id === 'winds') return !AT.WIND || !AT.WIND.cells.length;
@@ -1347,9 +1360,12 @@ function layerOff(id) {
 const flowLvl = () => (layers.flowLvl === 'jet' ? 'jet' : 'sfc');
 function layerSrc(id) {
   const t = cycTime();
+  if (nuSt && layerOff(id) && (id === 'lightning' || id === 'cyclones')) return 'not at this time';
+  if (id === 'aurora') return AUR ? `OVATION model, run ${hhmm(AUR.obs)} UTC` : 'OVATION model · no run kept';
+  if (id === 'lightning') return `${LI_ON ? 'GOES GLM and MTG LI' : 'GOES GLM'} · ${fmtM(M.flashes || 0)} flashes last night`;
   if (id === 'cyclones') { const n = cycAlive(t).length; return `JTWC, NHC and the regional centres via GDACS · ${n ? `${n} active` : 'none active'}`; }
   if (id === 'ozone') return AT.OZ ? `TROPOMI total column, ${OZ_DAY} · ${AT.OZ.hole ? `${AT.OZ.area.toFixed(1)} M km² under 220 DU` : 'no hole'}` : 'did not load';
-  if (id === 'winds') return AT.WIND && AT.WIND.cells.length ? `ASCAT on Metop-B and -C, last 24 h, 0.5° · zoom 2 or a cyclone` : `ASCAT · ${AT.WIND && AT.WIND.reason ? AT.WIND.reason : 'no winds in this file'}`;
+  if (id === 'winds') return AT.WIND && AT.WIND.cells.length ? `ASCAT on Metop-B and -C, last 24 h, 0.5° · zoom 2 or a cyclone` : 'ASCAT on Metop-B and -C · no winds arrived with the last update';
   if (id === 'meteors') return MET.M.ready ? `Global Meteor Network · ${fmtN(MET.M.d.meta.n)} trajectories, ${MET.windowText()}, all at once${MET.M.total > MET.M.drawn ? ` · drawing ${fmtN(MET.M.drawn)} at this zoom` : ''}` : MET.M.err ? 'Global Meteor Network · did not load' : 'Global Meteor Network · loading';
   if (id === 'clouds') return 'infrared now, five satellites, opt-in';
   if (id === 'flow') { const r = flow.data && flow.data.run, d = r ? dOf(r) : null; return d ? `GFS model analysis, ${hhmm(r)} UTC ${d.getUTCDate()} ${MON[d.getUTCMonth()]}, 2°; not the map’s time` : flow.err ? 'did not load' : 'GFS model analysis, 2°'; }
@@ -1358,27 +1374,26 @@ function layerSrc(id) {
 function setLayer(id, on) {
   if (layerOff(id)) return;
   if (id === 'clouds') { setClouds(on); layersUi(); return; }
+  delete layerPre[id];
   layers[id] = on;
   try { localStorage.setItem(LAYER_KEY, JSON.stringify(layers)); } catch {}
-  if (id === 'flow' && on) ensureFlow();
-  glDirty = true; flowCache.key = '';
-  layersUi(); legend(); if (!st.sel) renderCard(); redraw();
+  layerChanged(id);
 }
-function setLayers(open) {
-  const b = $('#eLayers'), p = $('#eLayersPop');
-  if (!b || !p || p.hidden === !open) return;
-  p.hidden = !open; b.setAttribute('aria-expanded', String(open)); b.classList.toggle('on', open);
-  if (open) { popFrom(p, b); p.querySelector('.pop-x').focus({ preventScroll: true }); }
+function layerChanged(id) {
+  if (id === 'flow' && layerOn('flow')) ensureFlow();
+  glDirty = true; flowCache.key = '';
+  layersUi(); legend(); pillText(); if (!st.sel) renderCard(); redraw();
+  if (!mixRaf) mixRaf = requestAnimationFrame(mixLayers);
+}
+function presetLayers(pre) {
+  const was = LAYER_IDS.map(layerOn);
+  layerPre = pre || {};
+  if (LAYER_IDS.some((id, i) => layerOn(id) !== was[i])) layerChanged('');
 }
 function wireLayers() {
-  const b = $('#eLayers'), p = $('#eLayersPop');
-  b.addEventListener('click', () => setLayers(p.hidden));
-  p.querySelectorAll('.lrow[data-layer]').forEach((r) => r.addEventListener('click', () => { const id = r.dataset.layer; setLayer(id, r.getAttribute('aria-checked') !== 'true'); }));
-  p.querySelectorAll('#eFlowLvl button').forEach((x) => x.addEventListener('click', () => { layers.flowLvl = x.dataset.lvl; try { localStorage.setItem(LAYER_KEY, JSON.stringify(layers)); } catch {} flowCache.key = ''; layersUi(); legend(); redraw(); }));
-  document.addEventListener('pointerdown', (e) => { if (!p.hidden && e.target instanceof Node && !p.contains(e.target) && !b.contains(e.target)) setLayers(false); });
-  p.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); setLayers(false); b.focus(); } });
-  p.querySelector('.pop-x').addEventListener('click', () => { setLayers(false); b.focus(); });
-  compactQ.addEventListener('change', layersUi);
+  const lb = layerBar('earth');
+  lb.on((id, on) => setLayer(id, on));
+  document.querySelectorAll('#eFlowLvl button').forEach((x) => x.addEventListener('click', () => { layers.flowLvl = x.dataset.lvl; try { localStorage.setItem(LAYER_KEY, JSON.stringify(layers)); } catch {} flowCache.key = ''; layersUi(); legend(); redraw(); }));
   layersUi();
 }
 function resetView() { const dv = M.defaultView || [0, -60]; flyTo(dv[0], dv[1], 1); }
@@ -1615,13 +1630,13 @@ function cardRightNow() {
   const sent = v.speed != null && v.bz != null ? ` ${kpWord(v.kp).replace(/ \(.+\)$/, '')}: the solar wind is ${windWord(v.speed)} and Bz is ${bzWord(v.bz)}.` : '';
   const site = readSite(), hemi = site.lat >= 0 ? 1 : -1, ch = auroraAt(site.lat, site.lon, st.live ? nowS() : t), edge = ovalEdge(site.lon, hemi, st.live ? nowS() : t);
   const lead = v.speed ? Math.round(1.5e6 / v.speed / 60) : null;
-  const storms = st.live ? [] : stormsAt(h).slice(0, 5);
+  const storms = st.live || !layerOn('lightning') ? [] : stormsAt(h).slice(0, 5);
   const facts = [
     ['Solar wind', v.speed != null ? `${tk('speed', Math.round(v.speed))} km/s${v.density != null ? ` · ${tk('density', +v.density.toFixed(1))} per cm³` : ''} ${prov(v.live ? 'live' : 'nightly', v.at)}` : '–'],
     ['Bz (GSM)', v.bz != null ? `${tk('bz', +v.bz.toFixed(1))} nT, ${v.bz < 0 ? 'south' : 'north'} ${prov(live.st.mag.data ? 'live' : 'nightly', v.at)}` : '–'],
     ['Reaches Earth in', lead ? `about ${lead} min from L1` : '–'],
-    [`Aurora from ${esc(site.label || 'your place')}`, ch != null ? `${ch}% chance · ${edge ? `oval above ${edge}° ${hemi > 0 ? 'N' : 'S'}` : 'no oval at this longitude'} ${prov('model').replace('<span ', `<span data-beat="${auroraShown ? esc(auroraShown.id) : ''}" `)}` : 'no model run'],
-  ];
+    layerOn('aurora') && [`Aurora from ${esc(site.label || 'your place')}`, ch != null ? `${ch}% chance · ${edge ? `oval above ${edge}° ${hemi > 0 ? 'N' : 'S'}` : 'no oval at this longitude'} ${prov('model').replace('<span ', `<span data-beat="${auroraShown ? esc(auroraShown.id) : ''}" `)}` : 'no model run'],
+  ].filter(Boolean);
   const watch = [
     ...COV.filter((c) => c.state !== 'off').map((c) => [true, c.name, `${c.area} · nightly`]),
     ...COV.filter((c) => c.state === 'off').map((c) => [false, c.name, `${c.area} · ${LI_STATE === 'error' ? 'not this night' : 'not yet'}`]),
@@ -2414,23 +2429,24 @@ function presetList() {
   })();
   const list = [
     { id: 'all', label: 'Everything', run: () => { const dv = M.defaultView || [0, -60]; flyTo(dv[0], dv[1], dv[2] || 1); setT(M.defaultT || T0); } },
-    { id: 'north', label: 'Northern lights', emph: { light: 0.4, aurora: 1.3 }, run: () => { st.sel = { type: 'aurora', hemi: 1 }; flyTo(72, midLon(), 1.6); } },
-    { id: 'south', label: 'Southern lights', emph: { light: 0.4, aurora: 1.3 }, run: () => { st.sel = { type: 'aurora', hemi: -1 }; flyTo(-72, midLon(), 1.6); } },
-    { id: 'amer', label: 'Storms of the Americas', emph: { aurora: 0.6 }, run: () => { flyTo(-8, -62, 2.2); setT(amer); } },
+    { id: 'north', label: 'Northern lights', emph: { light: 0.4, aurora: 1.3 }, layers: { lightning: false, aurora: true }, run: () => { st.sel = { type: 'aurora', hemi: 1 }; flyTo(72, midLon(), 1.6); } },
+    { id: 'south', label: 'Southern lights', emph: { light: 0.4, aurora: 1.3 }, layers: { lightning: false, aurora: true }, run: () => { st.sel = { type: 'aurora', hemi: -1 }; flyTo(-72, midLon(), 1.6); } },
+    { id: 'amer', label: 'Storms of the Americas', emph: { aurora: 0.6 }, layers: { aurora: false, lightning: true }, run: () => { flyTo(-8, -62, 2.2); setT(amer); } },
     { id: 'gap', label: 'Where we can’t see', emph: { hatch: 1.6 }, run: () => { st.sel = null; flyTo(5, 105, 1.4); } },
   ];
-  if (CELLS.length) list.push({ id: 'night', label: 'A storm’s night', emph: { others: 0.4, focus: 0 }, run: () => {
+  if (CELLS.length) list.push({ id: 'night', label: 'A storm’s night', emph: { others: 0.4, focus: 0 }, layers: { lightning: true }, run: () => {
     const c = CELLS[0];
     st.sel = { type: 'storm', i: 0 };
     flyTo(c.lat, c.lon, 4, () => { setT(T0 + c.h0 * 3600); st.speed = 300; st.stopAt = T0 + (c.h1 + 1) * 3600; setPlay(true); });
   } });
   const fl = flaresM()[0];
   if (fl) list.push({ id: 'flare', label: 'When the Sun flared', emph: { dayTint: 0.1 }, run: () => { const [sd, sl] = sunLL(fl[0]); setT(fl[0]); flyTo(sd, sl, 1); } });
-  if (stormComing()) list.push({ id: 'coming', label: 'Storm on the way', emph: { aurora: 1.3 }, run: () => { st.sel = { type: 'aurora', hemi: 1 }; setLive(true); flyTo(72, midLon(), 1.6); } });
+  if (stormComing()) list.push({ id: 'coming', label: 'Storm on the way', emph: { aurora: 1.3 }, layers: { aurora: true }, run: () => { st.sel = { type: 'aurora', hemi: 1 }; setLive(true); flyTo(72, midLon(), 1.6); } });
   return list;
 }
 function runPreset(p) {
   st.emph = { light: 1, aurora: 1, hatch: 1, others: 1, dayTint: 0, focus: -1, ...(p.emph || {}) };
+  presetLayers(p.layers);
   if (p.id === 'all') st.sel = null;
   if (st.live && p.id !== 'coming') setLive(false);
   setPlay(false);
@@ -2492,7 +2508,23 @@ function buildDom() {
     qid: 'h-emap', stageCls: 'e-map', mainCls: 'emain', wrapCls: 'e-wrap', pillId: 'eTools',
     question: 'Where is the night sky glowing?',
     canvas: '<div class="e-stage"><canvas id="earthGl" tabindex="0" aria-label="Globe with the two polar caps. Drag to turn, wheel or pinch to zoom, plus and minus zoom, 0 resets, arrows turn."></canvas><canvas id="earthOv" aria-hidden="true"></canvas></div>',
-    zoom: '<div class="zoom ezoom"><button class="btn sm" type="button" id="eZoomIn" aria-label="Zoom in" title="Zoom in">+</button><button class="btn sm" type="button" id="eZoomOut" aria-label="Zoom out" title="Zoom out">−</button><button class="btn sm" type="button" id="eZoomReset" hidden>Reset view</button><button class="btn sm elayers" type="button" id="eLayers" aria-haspopup="dialog" aria-expanded="false" aria-controls="eLayersPop">' + icon('layers') + '<span>Layers</span></button><div class="elayers-pop" id="eLayersPop" role="dialog" aria-label="Layers" hidden><div class="pop-head"><h3>Layers</h3><button type="button" class="btn icon quiet sm pop-x" aria-label="Close" title="Close (Esc)">' + icon('close') + '</button></div><div class="pop-body">' + layerRowsHtml() + '<p class="pop-note">Marks: <span class="prov live"></span> live · <span class="prov nightly"></span> nightly · <span class="prov model">◆</span> model.</p></div></div></div>',
+    layers: {
+      groups: [
+        { name: 'Upper atmosphere · 55 to 300 km', items: [
+          { id: 'aurora', name: 'Aurora', icon: 'aurora', color: '--aurora', prov: 'model' },
+          { id: 'meteors', name: 'Meteors', icon: 'meteor', color: '--meteor', prov: 'nightly' },
+        ] },
+        { name: 'Stratosphere · 15 to 35 km', items: [{ id: 'ozone', name: 'Ozone hole', icon: 'ozone', color: '--ozone', prov: 'nightly' }] },
+        { name: 'Weather · 0 to 18 km', items: [
+          { id: 'lightning', name: 'Lightning', icon: 'bolt', color: '--ember', prov: 'nightly' },
+          { id: 'cyclones', name: 'Cyclones', icon: 'cyclone', color: '--accent-soft', prov: 'live' },
+          { id: 'clouds', name: 'Clouds', icon: 'cloud', color: '--ink', prov: 'live', on: false, dom: 'eClouds' },
+          { id: 'flow', name: 'Wind flow', icon: 'flow', color: '--wind', prov: 'model', on: false, extra: '<div class="seg sm" id="eFlowLvl" role="radiogroup" aria-label="Wind flow level"><button type="button" role="radio" data-lvl="sfc" title="10 m above the ground">Surface</button><button type="button" role="radio" data-lvl="jet" title="250 hPa, about 10 km up">Jet stream</button></div>' },
+          { id: 'winds', name: 'Ocean winds', icon: 'winds', color: '--wind', prov: 'nightly' },
+        ] },
+      ],
+      zoom: [{ buttons: [{ id: 'eZoomIn', label: 'Zoom in', icon: 'plus' }, { id: 'eZoomOut', label: 'Zoom out', icon: 'minus' }, { id: 'eZoomReset', label: 'Reset view', icon: 'home', hidden: true }] }],
+    },
     overlay: '<p class="note ecloud" id="eCloudNote" aria-live="polite" hidden></p>',
     views: { nav: 'ePresets', label: 'Guided views of the Earth', first: 'Everything' },
     dockCls: 'etime',
@@ -2529,7 +2561,7 @@ async function build() {
   G = EG.initGl($('#earthGl'));
   if (G) { EG.uploadImage(G, 0, imgs.lights); EG.uploadImage(G, 1, imgs.land); EG.uploadOzone(G, AT.OZ ? AT.OZ.mask : new Uint8Array(4), AT.OZ ? AT.OZ.w : 2, AT.OZ ? AT.OZ.h : 2); $('#earthGl').addEventListener('snapshot', drawGl); }
   else glFail = 'WebGL is not available here, so the globe is drawn once per view without the aurora shells.';
-  pill = SC.makePill($('#eTools'), { onToggle: toggleWhy, onBack: () => (nuSt ? backToSky() : toggleWhy()) });
+  pill = SC.makePill($('#eTools'), { onToggle: toggleWhy, onBack: () => (nuSt ? backToSky() : !layerOn('lightning') ? setLayer('lightning', true) : toggleWhy()) });
   whyEl = document.createElement('div');
   whyEl.className = 'ewhy'; whyEl.hidden = true; whyEl.id = 'eWhy';
   whyEl.textContent = 'About 15 flashes a second fall in GLM’s view. Drawing all of them would be a white blur, so the map draws about 30 a second and the violet haze shows them all. Zoom in to draw more.';

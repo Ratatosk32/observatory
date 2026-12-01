@@ -43,7 +43,7 @@ function collect(tol) {
   const sheet = document.querySelector(`.scene[data-floor="${document.body.dataset.mode}"] > .card`);
   const sheetOn = sheet && getComputedStyle(sheet).position === 'fixed';
   const sr = sheetOn ? sheet.getBoundingClientRect() : null;
-  const layerOf = (e) => (sheetOn && sheet.contains(e) ? 'sheet' : e.closest('.pop:not([hidden]), .drawer:not([hidden]), .elayers-pop:not([hidden])') ? 'pop' : 'page');
+  const layerOf = (e) => (sheetOn && sheet.contains(e) ? 'sheet' : e.closest('.pop:not([hidden]), .drawer:not([hidden]), .lbar.open') ? 'pop' : 'page');
   const underSheet = (r) => sheetOn && r.b > sr.top + 1;
   const name = (e) => (e.getAttribute('aria-label') || e.textContent || e.id || e.className || e.tagName).trim().replace(/\s+/g, ' ').slice(0, 36);
   const boxes = [], clipped = [];
