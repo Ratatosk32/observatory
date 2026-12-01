@@ -1,7 +1,7 @@
 import * as K from './kit.js';
 import { icon } from './icons.js';
 import { ease, smoothstep, DUR, tween } from './motion.js';
-import { sceneHtml, wireScene, openInstrument, showCard } from './scene.js';
+import { sceneHtml, wireScene, openInstrument, showCard, layerBar } from './scene.js';
 import { dockHtml, makeDock, fmtSpeed, dataLoop, LOOP_NOTE } from './dock.js';
 import { cardHead } from './cardhead.js';
 import { health, quietNights } from './quiet.js';
@@ -33,12 +33,15 @@ const fmtD = (t) => { const d = dateOf(t); return `${d.getUTCDate()} ${MON[d.get
 const fmtDs = (t) => { const d = dateOf(t); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
 
 const GROUPS = [
-  { key: 'puls', label: 'Pulsating stars', fams: ['rrlyr', 'ceph', 'dsct', 'lpv'], tok: '--gold' },
-  { key: 'bin', label: 'Binaries, flares & other stars', fams: ['ecl', 'active', 'yso', 'cv', 'star'], tok: '--c-tro' },
-  { key: 'expl', label: 'Explosions', fams: ['sn', 'sncand'], tok: '--c-neo' },
-  { key: 'bh', label: 'Black holes', fams: ['agn', 'tde'], tok: '--c-hil' },
-  { key: 'unk', label: 'Unclassified', fams: ['unk'], tok: '--ink3' },
+  { key: 'puls', label: 'Pulsating stars', fams: ['rrlyr', 'ceph', 'dsct', 'lpv'], tok: '--gold', icon: 'pulse' },
+  { key: 'bin', label: 'Binaries, flares & other stars', short: 'Binaries and flares', fams: ['ecl', 'active', 'yso', 'cv', 'star'], tok: '--c-tro', icon: 'binary' },
+  { key: 'expl', label: 'Explosions', fams: ['sn', 'sncand'], tok: '--c-neo', icon: 'nova' },
+  { key: 'bh', label: 'Black holes', fams: ['agn', 'tde'], tok: '--c-hil', icon: 'hole' },
+  { key: 'unk', label: 'Unclassified', fams: ['unk'], tok: '--ink3', swatch: '--ink2', icon: 'unknown' },
 ];
+const LAYER_GROUPS = [['Another messenger', ['nu']], ['In our Galaxy', [0, 1]], ['Beyond the Galaxy', [2, 3]], ['Not yet known', [4]]];
+const ZOOM_BUTTONS = (p, reset) => [{ id: p + 'In', label: 'Zoom in', icon: 'plus' }, { id: p + 'Out', label: 'Zoom out', icon: 'minus' }, { id: reset, label: 'Reset view', icon: 'home', hidden: true }];
+const HR_ZOOM = `<div class="lzoom" role="group" aria-label="Zoom the diagram">${ZOOM_BUTTONS('hr', 'hrReset').map((b) => `<button type="button" class="btn quiet lz" id="${b.id}" aria-label="${b.label}" title="${b.label}"${b.hidden ? ' hidden' : ''}>${icon(b.icon)}</button>`).join('')}</div>`;
 const famGroup = FKEY.map((k) => GROUPS.findIndex((g) => g.fams.includes(k)));
 let gcol = [], hrGold = '', atlas = null, hazeCol = [];
 function readColors() {
@@ -148,9 +151,17 @@ const st = {
   t: Math.min(T1, Math.max(T0, Ob.t1.reduce((a, b) => Math.max(a, b), -1e9))), playing: false, speed: 2, skip: true,
   secPerDay: 2, showAll: false, selT: -1, sel: -1, selNu: -1, nuOn: true, nuWd: true, hover: -1, groupsOn: new Set(GROUPS.map((_, i) => i)), pred: null, preset: 'all', lcMode: 'flux', tour: null,
 };
+const inView = GROUPS.map(() => 0), inAll = GROUPS.map(() => 0);
 function applyFilter() {
-  for (let i = 0; i < N; i++) vis[i] = st.groupsOn.has(grp[i]) && (!st.pred || st.pred(i)) ? 1 : 0;
+  inView.fill(0); inAll.fill(0);
+  for (let i = 0; i < N; i++) {
+    const kept = !st.pred || st.pred(i);
+    inAll[grp[i]]++;
+    if (kept) inView[grp[i]]++;
+    vis[i] = kept && st.groupsOn.has(grp[i]) ? 1 : 0;
+  }
   emberN = -1; ladderKey = stageLad.key = ''; hrKey = '';
+  syncLayers();
 }
 
 let built = false, entered = false, themeStale = false;
@@ -166,10 +177,18 @@ function buildDom() {
     qid: 'h-sky', stageCls: 's-sky', pillId: 'skyTools',
     question: 'Where in the sky does something change?',
     canvas: `<canvas id="sky" tabindex="0" aria-label="${PROJ_LABEL.sky}"></canvas><div class="proj-switch seg" id="projSwitch" role="radiogroup" aria-label="Show the same objects on the sky, by distance or on the HR diagram (D)">${PROJS.map((k) => `<button type="button" role="radio" data-proj="${k}" aria-checked="${k === 'sky'}" tabindex="${k === 'sky' ? 0 : -1}">${PROJ_WORDS[k]}</button>`).join('')}</div>`,
-    zoom: '<div class="zoom"><button class="btn sm" type="button" id="zoomIn" aria-label="Zoom in" title="Zoom in">+</button><button class="btn sm" type="button" id="zoomOut" aria-label="Zoom out" title="Zoom out">−</button><button class="btn sm" type="button" id="zoomReset" hidden>Reset view</button></div>',
+    layers: {
+      groups: LAYER_GROUPS.map(([name, ids]) => ({
+        name,
+        items: ids.map((id) => (id === 'nu'
+          ? { id: 'nu', name: 'Neutrinos', icon: 'nu', color: '--nu', prov: 'nightly', src: 'IceCube alerts' }
+          : { id: 'g' + id, name: GROUPS[id].short || GROUPS[id].label, icon: GROUPS[id].icon, color: GROUPS[id].swatch || GROUPS[id].tok, prov: 'nightly', src: '' })),
+      })),
+      zoom: [{ label: 'Zoom the sky', buttons: ZOOM_BUTTONS('zoom', 'zoomReset') }],
+    },
     views: {
-      nav: 'sPresets', label: 'Guided views of the stars sample', first: 'Everything', legend: 'sLegend',
-      extra: [['Tools', '<div class="sky-tools"><button class="btn" type="button" id="dropBtn">Drop to distance</button><label class="speed"><span>Pulses</span><select id="sPulse" aria-label="Pulse time scale"><option value="0">off</option><option value="0.5">1 day = 0.5 s</option><option value="1">1 day = 1 s</option><option value="2" selected>1 day = 2 s</option><option value="5">1 day = 5 s</option><option value="20">1 day = 20 s</option></select></label><p class="note pulsecap" id="sPulseCap"></p></div>']],
+      nav: 'sPresets', label: 'Guided views of the stars sample', first: 'Everything',
+      extra: [['Tools', '<div class="sky-tools"><button class="btn" type="button" id="dropBtn">Drop to distance</button><button type="button" class="chip k" id="sNuWd" hidden></button><label class="speed"><span>Pulses</span><select id="sPulse" aria-label="Pulse time scale"><option value="0">off</option><option value="0.5">1 day = 0.5 s</option><option value="1">1 day = 1 s</option><option value="2" selected>1 day = 2 s</option><option value="5">1 day = 5 s</option><option value="20">1 day = 20 s</option></select></label><p class="note pulsecap" id="sPulseCap"></p></div>']],
     },
     stories: true,
     dockCls: 'track-dock',
@@ -183,7 +202,7 @@ function buildDom() {
     instruments: [
       { label: 'Distances', cls: 's-ladder', html: '<h3 id="h-lad">How far away are the things that change?</h3><p class="cap">Each object at its own distance, on a log scale from 1 parsec to 10 billion. Filled dot: measured directly (Gaia parallax, spectroscopic redshift). Open ring: indirect (RR Lyrae standard candle, host galaxy). Dotted ring: weak (photometric redshift). Flaring and eclipsing stars sit within a few kpc, RR Lyrae 10–100 kpc out in the halo, supernovae hundreds of Mpc to Gpc away. Three in four objects cannot be placed and wait in the hatched pile.</p><canvas id="ladder" aria-label="Distance ladder"></canvas>' },
       { label: 'Census', cls: 's-census', html: '<h3 id="h-cen">What is in this sample?</h3><p class="cap">Objects per family (square-root bar length, number at the end). The three thin lines under each bar: how many have a light curve, a distance, a Gaia period. Click a family to show only it.</p><div class="census" id="census"></div><p class="note">How these were chosen: up to about 200 recent alerts per catalogue class and up to 150 per half-month per Fink tag. Proportions reflect that choice, not the sky. Labels are catalogue crossmatches (VSX, SIMBAD, TNS) and Fink tags, and can be wrong.</p>' },
-      { label: 'HR diagram', cls: 's-hr', html: '<h3 id="h-hrd">What kind of star is it?</h3><p class="cap">Background: 1.34 million Gaia DR3 stars within 200 pc, each cell tinted with the stars’ own BP − RP colour and lit by how many stars it holds (log scale, lightly smoothed). Top and right axes are approximate: temperature from a dwarf colour–temperature relation, luminosity in the G band without bolometric correction. Gold band: the instability strip, where RR Lyrae, Cepheids and δ Scuti stars pulsate. On top: the sample’s stars with a Gaia parallax better than 5σ, shaped by family. Flare stars sit at the cool bottom of the main sequence, white-dwarf binaries below it; RR Lyrae are too far for good parallaxes, so only one appears. Scroll or pinch to zoom, drag to pan.</p><div class="map-wrap"><canvas id="hr" tabindex="0" aria-label="Hertzsprung-Russell diagram. Plus and minus zoom, 0 resets."></canvas><div class="zoom"><button class="btn sm" type="button" id="hrIn" aria-label="Zoom in" title="Zoom in">+</button><button class="btn sm" type="button" id="hrOut" aria-label="Zoom out" title="Zoom out">−</button><button class="btn sm" type="button" id="hrReset" hidden>Reset view</button></div></div><div class="legend" id="hrLegend"></div>' },
+      { label: 'HR diagram', cls: 's-hr', html: '<h3 id="h-hrd">What kind of star is it?</h3><p class="cap">Background: 1.34 million Gaia DR3 stars within 200 pc, each cell tinted with the stars’ own BP − RP colour and lit by how many stars it holds (log scale, lightly smoothed). Top and right axes are approximate: temperature from a dwarf colour–temperature relation, luminosity in the G band without bolometric correction. Gold band: the instability strip, where RR Lyrae, Cepheids and δ Scuti stars pulsate. On top: the sample’s stars with a Gaia parallax better than 5σ, shaped by family. Flare stars sit at the cool bottom of the main sequence, white-dwarf binaries below it; RR Lyrae are too far for good parallaxes, so only one appears. Scroll or pinch to zoom, drag to pan.</p><div class="map-wrap"><canvas id="hr" tabindex="0" aria-label="Hertzsprung-Russell diagram. Plus and minus zoom, 0 resets."></canvas>' + HR_ZOOM + '</div><div class="legend" id="hrLegend"></div>' },
       { label: 'Season', cls: 's-ribbon', html: '<h3 id="h-rib">When was Rubin watching?</h3><p class="cap">The season ribbon is the time track under the map. Every night Fink has statistics for: all alerts that night (log scale), coloured by filter. Dots below: this sample’s alerts per night, to show how sparse the sample is. Hatched: no data. Click or drag to move in time; ← → step a night, Shift for a week.</p><p class="note" id="sSeason"></p>' },
     ],
     card: { id: 'sCard', hid: 'h-scard', body: 'sCardBody', title: 'Rubin alerts' },
@@ -210,11 +229,17 @@ function makeSprites() {
 const view = { k: 1, px: 0, py: 0 };
 const KMAX = 40;
 const phoneQ = matchMedia('(max-width: 699.98px)');
-const HUD_BAND = 96, FOOT_BAND = 48;
+const HUD_BAND = 96, FOOT_BAND = 48, LAYER_STRIP = 52, HUD_ROW = 46, CAPTION_BAND = 28, BANDED_MIN_H = 480;
 function baseFrame(s) {
-  const sc = Math.min(s.w / (4 * Math.SQRT2), s.h / (2 * Math.SQRT2)) * 0.97, half = sc * Math.SQRT2, slack = s.h - 2 * half;
-  const top = phoneQ.matches ? Math.max(slack / 2, Math.min(HUD_BAND, slack - FOOT_BAND)) : slack / 2;
-  return { sc, cx: s.w / 2, cy: top + half };
+  if (phoneQ.matches || s.cv.id !== 'sky') {
+    const sc = Math.min(s.w / (4 * Math.SQRT2), s.h / (2 * Math.SQRT2)) * 0.97, half = sc * Math.SQRT2, slack = s.h - 2 * half;
+    const top = phoneQ.matches ? Math.max(slack / 2, Math.min(HUD_BAND, slack - FOOT_BAND)) : slack / 2;
+    return { sc, cx: s.w / 2, cy: top + half };
+  }
+  const roomW = Math.max(40, s.w - LAYER_STRIP), banded = s.h >= BANDED_MIN_H;
+  const roomH = banded ? s.h - HUD_ROW - CAPTION_BAND : s.h * 0.97;
+  const sc = Math.min(roomW * 0.97 / (4 * Math.SQRT2), roomH / (2 * Math.SQRT2));
+  return { sc, cx: roomW / 2, cy: banded ? HUD_ROW + roomH / 2 : s.h / 2 };
 }
 function skyFrame(s, v = view) {
   const b = baseFrame(s), w2 = s.w / 2, h2 = s.h / 2;
@@ -340,10 +365,14 @@ let lanGrid = null, lanCv = null, staticView = null, skyFade = null, fadeRaf = 0
 function hudSafe(s) {
   const cr = s.cv.getBoundingClientRect();
   if (!cr.width) return [];
-  return [...s.cv.parentElement.querySelectorAll('.hud .btn, .hud .pill-host > *, .proj-switch, .zoom')].filter((e) => e.getClientRects().length).map((e) => {
+  const wrap = s.cv.parentElement, phone = phoneQ.matches;
+  const safe = [...wrap.querySelectorAll('.hud .btn, .hud .pill-host > *, .proj-switch' + (phone ? ', .lzoom' : ''))].filter((e) => e.getClientRects().length).map((e) => {
     const b = e.getBoundingClientRect();
     return [b.left - cr.left - 4, b.top - cr.top - 4, b.right - cr.left + 4, b.bottom - cr.top + 4];
   });
+  const tools = phone ? null : wrap.querySelector('.ltools');
+  if (tools && tools.getClientRects().length) { const b = tools.getBoundingClientRect(); safe.push([s.w - LAYER_STRIP, b.top - cr.top - 4, s.w, b.bottom - cr.top + 4]); }
+  return safe;
 }
 let skyJob = null;
 function buildSkyStatic(s) {
@@ -489,11 +518,12 @@ function* skyStaticSteps(s, key) {
     const [u, v] = hammer(...eq2gal(ra, dec)), x = f.X(u), y = f.Y(v), off = 1.75 * f.sc / 57 + 6;
     if (nm && vis2(x, y)) skyLabel(lg, nm, x + (i % 2 ? -off : off), y + (i % 2 ? off + 8 : -off), { size: sz - 2, color: C().ink, align: i % 2 ? 'right' : 'left' }, placed, [...avoid, ...gridBoxes]);
   });
-  if (s.w >= 600) text(lg, k > 1.01 ? `zoom ×${k.toFixed(k < 10 ? 1 : 0)} · Gaia density cells are 0.5° wide${k > 12 ? ', so the wash is smooth but not sharper than that' : ''}` : '', 12, 18, { size: 11, color: C().ink3, halo: true });
+  const noteY = phoneQ.matches ? 18 : HUD_ROW + 12;
+  if (s.w >= 600) text(lg, k > 1.01 ? `zoom ×${k.toFixed(k < 10 ? 1 : 0)} · Gaia density cells are 0.5° wide${k > 12 ? ', so the wash is smooth but not sharper than that' : ''}` : '', 12, noteY, { size: 11, color: C().ink3, halo: true });
   if (TILES && k >= 1) namedStarLabels(lg, f, s, k);
   if (tl.length && tw > 0 && s.w >= 600) {
     const t = tl[0], cell = t.step;
-    text(lg, `fine Gaia tile: ${t.name}, ${cell}° cells, ${fmtN(Math.round(t.countMin / cell / cell))}–${fmtN(Math.round(t.countMax / cell / cell))} stars per deg²${t.grainy ? ' (grain is real counting noise, drawn softened)' : ''}`, 12, 34, { size: 11, color: C().ink3, halo: true });
+    text(lg, `fine Gaia tile: ${t.name}, ${cell}° cells, ${fmtN(Math.round(t.countMin / cell / cell))}–${fmtN(Math.round(t.countMax / cell / cell))} stars per deg²${t.grainy ? ' (grain is real counting noise, drawn softened)' : ''}`, 12, noteY + 16, { size: 11, color: C().ink3, halo: true });
   }
   lanGrid = nextLanGrid; lanCv = nextLanCv;
   if (hooks.staticOverlay) hooks.staticOverlay(g, s, f);
@@ -709,7 +739,12 @@ function viewChanged() {
   clearTimeout(settleTimer);
   settleTimer = setTimeout(() => { gesturing = false; skyKey = ''; drawSky(skyS); }, 180);
   if (!st.playing) drawSky(skyS);
-  const zb = $('#zoomReset'); if (zb) zb.hidden = view.k <= 1.001 && !view.px && !view.py;
+  showReset($('#zoomReset'), view.k > 1.001 || !!view.px || !!view.py);
+}
+function showReset(btn, on) {
+  if (!btn || btn.hidden === !on) return;
+  btn.hidden = !on;
+  const bar = layerBar('stars'); if (bar) bar.fit();
 }
 function clampView(s) {
   view.k = clamp(view.k, 1, KMAX);
@@ -740,6 +775,7 @@ function resetView() { view.k = 1; view.px = 0; view.py = 0; view.cu = 0; view.c
 function drawSky(s) {
   if (!s.w || !s.h || !entered) return;
   if (cardPlots.length && Math.abs(st.t - cardT) > 0.2) { cardT = st.t; cardPlots.forEach((c) => c.draw(c)); }
+  if (layerKey !== layerState()) syncLayers();
   if (proj.anim || proj.cur !== 'sky') { drawProjected(s); return; }
   const t0 = performance.now();
   if (!gesturing) buildSkyStatic(s);
@@ -1377,7 +1413,7 @@ function hrChanged() {
   clearTimeout(hrSettle);
   hrSettle = setTimeout(() => { hrGesture = false; drawHr(hrS); }, 180);
   drawHr(hrS);
-  const zb = $('#hrReset'); if (zb) zb.hidden = hrView.k <= 1.001;
+  showReset($('#hrReset'), hrView.k > 1.001);
 }
 function hrZoomAt(factor, x, y) {
   const f = hrFrame(hrS), c = f.C(x), m = f.M(y);
@@ -1464,14 +1500,14 @@ const stageLad = { key: '', cv: null, x: new Float32Array(0), y: new Float32Arra
 const stageHr = { static: null, key: '', pts: [], snap: null, view: { k: 1, cc: (HR_BASE.c0 + HR_BASE.c1) / 2, mc: (HR_BASE.m0 + HR_BASE.m1) / 2 } };
 let cardT = 0;
 function stageInsets(s) {
-  const key = `${s.w}x${s.h}`;
+  const wrap = s.cv.parentElement, sw = wrap.querySelector(':scope > .proj-switch'), wide = !phoneQ.matches;
+  const key = `${s.w}x${s.h}|${sw ? 1 : 0}`;
   if (s.__insetKey === key) return s.__inset;
-  const wrap = s.cv.parentElement, cr = s.cv.getBoundingClientRect();
-  const hud = wrap.querySelector('.hud'), sw = wrap.querySelector('.proj-switch');
+  const cr = s.cv.getBoundingClientRect(), hud = wrap.querySelector('.hud');
   const hb = hud && hud.getBoundingClientRect(), pb = sw && sw.getBoundingClientRect();
   const top = hb && hb.height && hb.bottom > cr.top && hb.top < cr.top + 80 ? Math.ceil(hb.bottom - cr.top) + (phoneQ.matches ? 22 : 8) : 20;
-  const bottom = pb && pb.height && pb.top < cr.bottom && pb.bottom > cr.bottom - 90 ? Math.ceil(cr.bottom - pb.top) + 6 : 8;
-  s.__inset = { top, bottom, left: 4, right: 6, noteRoom: pb && pb.width ? pb.left - cr.left - 16 : s.w - 24 };
+  const bottom = pb && pb.height && pb.top < cr.bottom && pb.bottom > cr.bottom - 90 ? Math.ceil(cr.bottom - pb.top) + 6 : wide ? 38 : 8;
+  s.__inset = { top, bottom, left: 4, right: wide ? LAYER_STRIP : 6, noteRoom: pb && pb.width ? pb.left - cr.left - 16 : s.w - 24 - (wide ? LAYER_STRIP : 0) };
   s.__insetKey = key;
   return s.__inset;
 }
@@ -1574,7 +1610,8 @@ function drawProjected(s) {
 }
 function markProj() {
   document.querySelectorAll('#projSwitch [data-proj]').forEach((b) => { const on = b.dataset.proj === proj.cur; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
-  const z = document.querySelector('#zoomIn')?.parentElement; if (z) z.hidden = proj.cur !== 'sky';
+  const z = document.querySelector('#zoomIn')?.parentElement, bar = layerBar('stars');
+  if (z && z.hidden !== (proj.cur !== 'sky')) { z.hidden = proj.cur !== 'sky'; if (bar) bar.fit(); }
   const wrap = document.querySelector('#sky')?.parentElement; if (wrap) wrap.classList.toggle('proj-tall', proj.cur !== 'sky');
   const cv = $('#sky'); if (cv) cv.setAttribute('aria-label', PROJ_LABEL[proj.cur]);
   K.hideTip();
@@ -1616,6 +1653,47 @@ function wireProjSwitch() {
   K.shell.keyHelp = K.shell.keyHelp || [];
   K.shell.keyHelp.push({ keys: ['D'], label: 'Sky, distance, HR diagram: the same stars', kw: 'projection drop distance hr diagram morph', mode: 'stars', run: () => cycleProjection(1) });
 }
+const SWITCH_LEADS_FROM = 640, LONG_PILL_FROM = 1040, ROW_STEPS = ['row-k', 'row-i'];
+const row = { short: false, terse: false, gain: 0 };
+const BACK_LONG = 'Back to the showcase', BACK_SHORT = 'Back';
+const backIsLong = () => tonightOn() || (st.preset !== 'nu' && st.selNu < 0 && !scOn());
+function terseGain(btn) {
+  if (row.gain) return row.gain;
+  const g = document.createElement('canvas').getContext('2d');
+  g.font = getComputedStyle(btn).font;
+  row.gain = Math.ceil(g.measureText(BACK_LONG).width - g.measureText(BACK_SHORT).width);
+  return row.gain;
+}
+function fitRow() {
+  const wrap = $('#sky').parentElement, hudL = wrap.querySelector('.hud-l'), hudR = wrap.querySelector('.hud-r'), sw = $('#projSwitch'), W = wrap.clientWidth;
+  if (!W) return;
+  const lead = !phoneQ.matches && W >= SWITCH_LEADS_FROM;
+  if (lead !== (sw.parentElement === hudL)) {
+    if (lead) hudL.prepend(sw); else wrap.insertBefore(sw, wrap.querySelector('.hud'));
+    skyKey = ''; stageLad.key = '';
+    if (entered) redraw();
+  }
+  const tab = hudR.querySelector('.hb-card'), free = W - (tab && !tab.hidden ? tab.offsetWidth + 8 : 0);
+  const short = lead && free < LONG_PILL_FROM;
+  if (short !== row.short) { row.short = short; lodKey = ''; if (entered) redraw(); }
+  wrap.classList.remove(...ROW_STEPS);
+  let terse = false;
+  if (!phoneQ.matches) {
+    const btn = pill.el.querySelector('button'), gain = terseGain(btn), shown = backIsLong() && btn.textContent === BACK_SHORT ? gain : 0;
+    const fits = () => hudL.offsetWidth + shown - (terse ? gain : 0) + 8 + hudR.offsetWidth <= W;
+    hudL.style.flex = 'none';
+    if (!fits() && backIsLong()) terse = true;
+    for (const step of ROW_STEPS) { if (fits()) break; wrap.classList.add(step); }
+    hudL.style.flex = '';
+  }
+  if (terse !== row.terse) { row.terse = terse; lodKey = ''; if (entered) redraw(); }
+}
+function watchRow() {
+  const wrap = $('#sky').parentElement, ro = new ResizeObserver(fitRow);
+  [wrap, wrap.querySelector('.hud-r'), pill.el].forEach((e) => ro.observe(e));
+  phoneQ.addEventListener('change', fitRow);
+  fitRow();
+}
 const SPIKE_MAG = 18.8;
 const pulsesOn = () => st.secPerDay > 0 && !K.reduceMotion;
 const tauNow = () => performance.now() / 1000 / st.secPerDay + OFF + T1;
@@ -1655,12 +1733,13 @@ function runLod(s) {
     if (tgts.length) { const set = new Set(tgts.concat([st.sel, st.hover])); for (let i = 0; i < N; i++) if (!set.has(i) && W.tgt[i] > 0.35) W.tgt[i] = 0.35; }
   }
   if (lodFirst) { W.w.set(W.tgt); lodFirst = false; }
-  if (pill && tonightOn()) pill.set(tn.pillLabel(), 'Back to the showcase', 'back');
-  else if (pill && st.preset === 'nu') pill.set(s.w < 600 ? `${fmtN(NUm.NU.n)} alerts` : `${fmtN(NUm.NU.n)} neutrino alerts since 2016 · Rubin dimmed`, s.w < 600 ? 'Back' : 'Back to the showcase', 'back', true);
-  else if (pill && st.selNu >= 0 && NUm.alertOf(st.selNu)) pill.set(s.w < 600 ? NUm.alertOf(st.selNu).name : `${NUm.alertOf(st.selNu).name} · zoomed to its region`, 'Back', 'back', true);
+  const brief = s.w < 600 || row.short;
+  if (pill && tonightOn()) pill.set(tn.pillLabel(), row.terse ? BACK_SHORT : BACK_LONG, 'back');
+  else if (pill && st.preset === 'nu') pill.set(brief ? `${fmtN(NUm.NU.n)} alerts` : `${fmtN(NUm.NU.n)} neutrino alerts since 2016 · Rubin dimmed`, brief ? 'Back' : 'Back to the showcase', 'back', true);
+  else if (pill && st.selNu >= 0 && NUm.alertOf(st.selNu)) pill.set(brief ? NUm.alertOf(st.selNu).name : `${NUm.alertOf(st.selNu).name} · zoomed to its region`, 'Back', 'back', true);
   else if (pill) {
-    const [t, b, m] = SC.pillCopy({ phone: s.w < 600, all: st.showAll, guided: !scOn(), accepted, total: N, n0, zoomed: view.k > 1.05 });
-    pill.set(t, b, m);
+    const [t, b, m] = SC.pillCopy({ phone: brief, all: st.showAll, guided: !scOn(), accepted, total: N, n0, zoomed: view.k > 1.05 });
+    pill.set(t, m === 'back' && row.terse ? BACK_SHORT : b, m);
   }
   K.pingLadder();
 }
@@ -1903,23 +1982,51 @@ function hrLegend() {
   }).join('') + `<span class="k"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style="fill:none;stroke:${hrGold}"><circle cx="7" cy="7" r="4.5" stroke-width="1.3"/><circle cx="7" cy="7" r="1.2" style="fill:${hrGold}"/></svg>the Sun</span>`;
 }
 
+const nuHere = () => proj.cur === 'sky' && !tonightOn() && !storyOn();
+const layerState = () => [proj.cur, st.preset, storyOn(), NUm.NU.ready, st.nuOn, Math.floor(st.t)].join('|');
+let layerKey = '';
+function syncLayers() {
+  const bar = layerBar('stars');
+  if (!bar) return;
+  layerKey = layerState();
+  GROUPS.forEach((gp, gi) => {
+    const n = inView[gi], all = inAll[gi], src = n === all ? `${fmtN(all)} objects` : n ? `${fmtN(n)} of ${fmtN(all)} in this view` : `none of ${fmtN(all)} in this view`;
+    bar.set('g' + gi, { on: st.groupsOn.has(gi) && n > 0, src });
+    bar.rows.find((r) => r.dataset.layer === 'g' + gi).title = `${gp.short || gp.label} · ${src}: ${gp.fams.map((k) => FAM[FKEY.indexOf(k)].label).join(', ')}. Alt-click to show only this.`;
+  });
+  const ready = NUm.NU.ready, here = nuHere();
+  bar.set('nu', {
+    on: ready && here && st.nuOn, off: !ready || !here,
+    src: !ready ? 'IceCube alerts not loaded' : !here ? 'not on this view' : st.preset === 'nu' ? `${fmtN(NUm.NU.n)} IceCube alerts since 2016` : `${fmtN(NUm.recent(nuEnd()).length)} IceCube alerts, last ${NUm.NU.recentDays} days`,
+  });
+}
+function leavePreset() { stopTour(); st.preset = 'all'; st.pred = null; markPresets(); }
+function onLayer(id, want, { only }) {
+  if (id === 'nu') {
+    st.nuOn = want;
+    if (!st.nuOn && st.selNu >= 0) { st.selNu = -1; K.setUrl({ nu: null }); }
+    legend(); renderCard(); redraw(); K.pingLadder();
+    return;
+  }
+  const gi = +id.slice(1), live = GROUPS.map((_, k) => k).filter((k) => st.groupsOn.has(k) && inView[k] > 0), widen = !!st.pred && !inView[gi];
+  if (widen) { leavePreset(); st.groupsOn = new Set(only ? [gi] : [...live, gi]); }
+  else if (only) st.groupsOn = new Set([gi]);
+  else if (want) st.groupsOn.add(gi);
+  else if (live.length > 1) st.groupsOn.delete(gi);
+  else return;
+  applyFilter(); legend(); redraw();
+  if (widen) { census(); renderCard(); }
+}
 function legend() {
-  const counts = GROUPS.map(() => 0);
-  for (let i = 0; i < N; i++) counts[grp[i]]++;
-  const nuN = NUm.NU.ready ? (st.preset === 'nu' ? NUm.NU.n : NUm.recent(nuEnd()).length) : 0;
-  const nuChip = NUm.NU.ready ? `<button type="button" class="chip k${st.nuOn ? ' on' : ''}" data-nu-chip="1" aria-pressed="${st.nuOn}" title="IceCube neutrino alerts${st.preset === 'nu' ? ' since 2016' : `, last ${NUm.NU.recentDays} days`}. Click to toggle; not on the distance or HR views."><span class="sw" style="background:${nuCol.nu}"></span>Neutrinos ${fmtN(nuN)}</button>${st.preset === 'nu' ? `<button type="button" class="chip k${st.nuWd ? ' on' : ''}" data-nu-wd="1" aria-pressed="${st.nuWd}" title="Alerts IceCube retracted or later called background"><span class="sw ring" style="border-color:${nuCol.ink3}"></span>Withdrawn ${fmtN(NUm.NU.A.filter((a) => !a.ok).length)}</button>` : ''}` : '';
-  $('#sLegend').innerHTML = '<span class="ttl">Show:</span>' + GROUPS.map((gp, gi) => `<button type="button" class="chip k${st.groupsOn.has(gi) ? ' on' : ''}" data-g="${gi}" aria-pressed="${st.groupsOn.has(gi)}" title="${gp.fams.map((k) => FAM[FKEY.indexOf(k)].label).join(', ')}. Click to toggle; Alt-click to show only this."><span class="sw" style="background:${gcol[gi]}"></span>${gp.label} ${fmtN(counts[gi])}</button>`).join('') + nuChip +
-    `<span class="k"><span class="sw ring" style="border-color:${gcol[0]}"></span>got fainter</span><span class="k"><span class="sw ring" style="border-color:${C().hi}"></span>selected</span>`;
-  $('#sLegend').querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', (e) => {
-    const gi = +b.dataset.g;
-    if (e.altKey) st.groupsOn = new Set([gi]);
-    else if (st.groupsOn.has(gi) && st.groupsOn.size > 1) st.groupsOn.delete(gi); else st.groupsOn.add(gi);
-    applyFilter(); legend(); redraw();
-  }));
-  $('#sLegend').querySelectorAll('[data-nu-chip]').forEach((b) => b.addEventListener('click', () => { st.nuOn = !st.nuOn; if (!st.nuOn && st.selNu >= 0) { st.selNu = -1; K.setUrl({ nu: null }); } legend(); renderCard(); redraw(); K.pingLadder(); }));
-  $('#sLegend').querySelectorAll('[data-nu-wd]').forEach((b) => b.addEventListener('click', () => { st.nuWd = !st.nuWd; legend(); redraw(); }));
+  syncLayers();
+  const wd = $('#sNuWd'), hist = NUm.NU.ready && st.preset === 'nu';
+  wd.hidden = !hist;
+  wd.classList.toggle('on', st.nuWd); wd.setAttribute('aria-pressed', String(st.nuWd));
+  wd.title = 'Alerts IceCube retracted or later called background';
+  wd.textContent = hist ? `Withdrawn alerts ${fmtN(NUm.NU.A.filter((a) => !a.ok).length)}` : '';
   hrLegend();
-  $('#sBandLegend').innerHTML = BANDS.map((b) => `<span class="k"><span class="sw sq" style="background:${C().band[b]}"></span>${b}</span>`).join('') + `<span class="k"><span class="sw" style="background:${C().gold}"></span>this sample's alerts per night</span><span class="k"><span class="sw sq" style="background:${C().line}"></span>no data</span>`;
+  $('#sBandLegend').innerHTML = BANDS.map((b) => `<span class="k"><span class="sw sq" style="background:${C().band[b]}"></span>${b}</span>`).join('') + `<span class="k"><span class="sw" style="background:${C().gold}"></span>this sample's alerts per night</span><span class="k"><span class="sw sq" style="background:${C().line}"></span>no data</span>`
+    + `<span class="k"><span class="sw ring" style="border-color:${gcol[0]}"></span>got fainter</span><span class="k"><span class="sw ring" style="border-color:${C().hi}"></span>selected</span>`;
 }
 
 function census() {
@@ -2359,7 +2466,10 @@ function build() {
   wireHr();
   makeTimeDock();
   $('#dropBtn').addEventListener('click', () => setProjection('dist'));
+  $('#sNuWd').addEventListener('click', () => { st.nuWd = !st.nuWd; legend(); redraw(); });
+  layerBar('stars').on(onLayer);
   wireProjSwitch();
+  watchRow();
   const sp = $('#sPulse');
   if (K.reduceMotion) sp.disabled = true;
   sp.addEventListener('change', () => { st.secPerDay = +sp.value; pulseCaption(); redraw(); startPulses(); });

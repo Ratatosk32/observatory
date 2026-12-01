@@ -30,7 +30,7 @@ const ROWS = [
   ['Stars distance ladder', 'distances', 'inst:stars:Distances', `shown('.s-ladder')`],
   ['Stars census', 'census', 'inst:stars:Census', `shown('.s-census')`],
   ['Stars HR diagram', 'hr diagram', 'inst:stars:HR diagram', `shown('.s-hr')`],
-  ['Stars family filter', 'explosions', 'stars:fam:2', `document.querySelector('#sLegend [data-g="2"]').getAttribute('aria-pressed') !== window.__before && shown('#sLegend')`, `document.querySelector('#sLegend [data-g="2"]').getAttribute('aria-pressed')`],
+  ['Stars family filter', 'explosions', 'stars:fam:2', `document.querySelector('#starsLayers [data-layer="g2"]').getAttribute('aria-checked') !== window.__before && shown('#starsLayers [data-layer="g2"]')`, `document.querySelector('#starsLayers [data-layer="g2"]').getAttribute('aria-checked')`],
   ['Stars drop to distance', 'drop', 'stars:drop', `shown('.s-ladder') || (shown('#sky') && [...document.querySelectorAll('.proj-switch [aria-checked="true"]')].some((b) => b.textContent.trim() === 'Distance'))`],
   ['Stars pulse scale', 'pulse', 'stars:pulse', `document.activeElement && document.activeElement.id === 'sPulse' && shown('#sPulse')`],
   ['Stars object card', 'SN 2025agpz', '@obj', `window.Observatory.stars.state.sel != null && window.Observatory.stars.state.sel >= 0`],
