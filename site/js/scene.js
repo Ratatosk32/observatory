@@ -42,26 +42,28 @@ export function sceneHtml(m, o) {
       ${o.canvas}
       <div class="hud">
         <div class="hud-l">
-          <button type="button" class="btn glass hb-view" aria-haspopup="dialog" aria-expanded="false" aria-controls="${m}View" aria-label="Guided views and filters">${ICON.views}<span class="hb-t">${esc(o.views.first)}</span>${ICON.chev}</button>
-          ${pop(`${m}View`, 'Views and filters', views, 'pop-view')}
+          <button type="button" class="btn glass hb-view" aria-haspopup="dialog" aria-expanded="false" aria-controls="${m}View" aria-label="Guided views">${ICON.views}<span class="hb-k">View</span><span class="hb-t">${esc(o.views.first)}</span>${ICON.chev}</button>
+          ${pop(`${m}View`, 'Guided views', views, 'pop-view')}
           <div class="pill-host"${o.pillId ? ` id="${o.pillId}"` : ''}></div>
         </div>
         <div class="hud-r">
+          ${o.layers ? `<button type="button" class="btn glass icon hb-icon hb-layers" aria-haspopup="true" aria-expanded="false" aria-controls="${m}Layers" aria-label="Layers" title="Layers">${icon('layers')}<span class="hb-n" aria-hidden="true"></span></button>` : ''}
           ${stories}
-          ${hudBtn('hb-inst', ICON.inst, 'Instruments', `${m}Drawer`, false)}
+          ${hudBtn('hb-inst', ICON.inst, 'Charts', `${m}Drawer`, false)}
           <button type="button" class="btn glass icon hb-icon hb-info" aria-haspopup="dialog" aria-expanded="false" aria-controls="${m}Info" aria-label="About this view" title="About this view, key and credits">${ICON.info}</button>
           ${pop(`${m}Info`, 'About this view', info, 'pop-info')}
           <button type="button" class="btn glass hb-card" aria-expanded="false" aria-controls="${o.card.id}" hidden>${ICON.panel}<span class="hb-t"></span></button>
         </div>
       </div>
       ${o.zoom || ''}
+      ${o.layers ? layersHtml(m, o.layers) : ''}
       ${o.overlay || ''}
     </div>
     ${o.below || ''}
     <div class="time dock${o.dockCls ? ' ' + o.dockCls : ''}">${o.dock}</div>
     <p class="credit"><span>${esc(CREDITS[m].line)}</span><button type="button" class="link credit-more">Sources and credits</button></p>
-    <section class="drawer" id="${m}Drawer" aria-label="Instruments" hidden>
-      <div class="dhead"><div class="tabs" role="tablist" aria-label="Instruments">${tabs}<span class="tab-line" aria-hidden="true"></span></div><button type="button" class="btn icon quiet sm dclose" aria-label="Close instruments" title="Close (Esc or I)">${ICON.close}</button></div>
+    <section class="drawer" id="${m}Drawer" aria-label="Charts" hidden>
+      <div class="dhead"><div class="tabs" role="tablist" aria-label="Charts">${tabs}<span class="tab-line" aria-hidden="true"></span></div><button type="button" class="btn icon quiet sm dclose" aria-label="Close the charts" title="Close (Esc or I)">${ICON.close}</button></div>
       <div class="dpane">${panes}</div>
     </section>
   </section>
@@ -356,7 +358,7 @@ export function wireScene(m, root) {
   stage.querySelectorAll('.hud [aria-haspopup="dialog"]').forEach((b) => b.addEventListener('click', () => showPop(document.getElementById(b.getAttribute('aria-controls')), b)));
   stage.querySelectorAll('.pop-x').forEach((b) => b.addEventListener('click', () => closePop()));
   const viewBtn = stage.querySelector('.hb-view'), nav = stage.querySelector('.pop-view .presets');
-  const sync = () => { const t = viewName(nav); viewBtn.querySelector('.hb-t').textContent = t; viewBtn.setAttribute('aria-label', `Guided views and filters: ${t}`); };
+  const sync = () => { const t = viewName(nav); viewBtn.querySelector('.hb-t').textContent = t; viewBtn.setAttribute('aria-label', `Guided views: ${t}`); };
   new MutationObserver(sync).observe(nav, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
   nav.addEventListener('click', (e) => { if (e.target.closest('.btn')) closePop(); });
   const shelf = stage.querySelector('#chapters');
@@ -402,12 +404,101 @@ export function wireScene(m, root) {
   new MutationObserver(() => { if (!tab.hidden) tabName(); }).observe(card.querySelector('[aria-live]'), { childList: true });
   fold(stored, false);
   s.sheet = makeSheet(s, card);
+  wireLayerBar(m, s);
   watchKicker(m, card);
   const v = stage.querySelector('.verdict');
   if (v) v.addEventListener('click', () => openInstrument(m, 0));
   sync();
   return s;
 }
+
+const provMark = (p) => (p === 'model' ? '<span class="prov model">◆</span>' : p ? `<span class="prov ${p}"></span>` : '');
+function layersHtml(m, L) {
+  const rows = L.groups.map((g, gi) => `<span class="lgrp${gi ? '' : ' first'}" aria-hidden="true"><span class="ltxt">${esc(g.name)}</span></span>` + g.items.map((it) => {
+    const mark = it.icon ? `<span class="lic">${icon(it.icon)}</span>` : '<span class="lic sw"><i></i></span>';
+    return `<button type="button" class="lrow${it.icon ? '' : ' fam'}" role="switch" aria-checked="${it.on === false ? 'false' : 'true'}" data-layer="${it.id}" style="--lc: var(${it.color})"${it.dom ? ` id="${it.dom}"` : ''}><span class="ltxt"><b>${esc(it.name)}${provMark(it.prov)}</b><small class="lsrc">${esc(it.src || '')}</small></span>${mark}</button>${it.extra ? `<div class="lextra" data-for="${it.id}" hidden>${it.extra}</div>` : ''}`;
+  }).join('')).join('');
+  const zoom = (L.zoom || []).map((z) => `<div class="lzoom${z.cls ? ' ' + z.cls : ''}" role="group" aria-label="${esc(z.label || 'Zoom')}"${z.hidden ? ' hidden' : ''}>${z.buttons.map((b) => `<button type="button" class="lz" id="${b.id}" aria-label="${esc(b.label)}" title="${esc(b.label)}"${b.hidden ? ' hidden' : ''}>${icon(b.icon)}</button>`).join('')}</div>`).join('');
+  return `<div class="ltools"><div class="lbar" id="${m}Layers"><button type="button" class="lhead" aria-expanded="false" aria-controls="${m}LayerRows" title="Layers (Y)"><span class="ltxt"><b>Layers</b><small class="lcnt"></small></span><span class="lic">${icon('layers')}</span></button><div class="lrows" id="${m}LayerRows" role="group" aria-label="Layers">${rows}<p class="lnote">Marks: <span class="prov live"></span> live · <span class="prov nightly"></span> nightly · <span class="prov model">◆</span> model</p></div></div>${zoom}</div>`;
+}
+
+function wireLayerBar(m, s) {
+  const tools = s.stage.querySelector('.ltools');
+  if (!tools) return;
+  const wrap = tools.parentElement, bar = tools.querySelector('.lbar'), head = bar.querySelector('.lhead'), rows = [...bar.querySelectorAll('.lrow')];
+  const phoneBtn = s.stage.querySelector('.hb-layers'), fns = [], seenKey = `observatory-layers-seen-${m}`;
+  let peekT = 0, foldT = 0;
+  const count = () => {
+    const n = rows.filter((r) => r.getAttribute('aria-checked') === 'true').length, t = `${n} of ${rows.length} on`;
+    bar.querySelector('.lcnt').textContent = t;
+    head.dataset.n = n; head.setAttribute('aria-label', `Layers: ${t}`);
+    if (phoneBtn) { phoneBtn.querySelector('.hb-n').textContent = n; phoneBtn.setAttribute('aria-label', `Layers: ${t}`); }
+  };
+  const isOpen = () => bar.classList.contains('open');
+  const setOpen = (v, focus = false) => {
+    if (v === isOpen()) return;
+    clearTimeout(foldT);
+    bar.classList.toggle('open', v);
+    head.setAttribute('aria-expanded', String(v));
+    if (phoneBtn) phoneBtn.setAttribute('aria-expanded', String(v));
+    if (v) {
+      if (phoneQ.matches) play(bar, [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { fill: 'backwards' });
+      else stagger(rows.slice(0, 8), { x: 8 });
+      if (focus) (phoneQ.matches ? rows[0] : head).focus({ preventScroll: true });
+    } else if (focus && phoneQ.matches && phoneBtn) phoneBtn.focus({ preventScroll: true });
+  };
+  const fit = () => {
+    const fams = rows.filter((r) => r.classList.contains('fam')).length, zb = tools.querySelectorAll('.lzoom:not([hidden]) .lz:not([hidden])').length;
+    const need = 46 + 46 + (rows.length - fams) * 36 + fams * 22 + bar.querySelectorAll('.lgrp').length * 9 + (zb ? zb * 34 + 16 : 0) + 24;
+    tools.classList.toggle('fold', !phoneQ.matches && wrap.clientHeight < need);
+    bar.style.setProperty('--lmax', `${Math.max(120, wrap.clientHeight - 150)}px`);
+  };
+  head.addEventListener('click', () => setOpen(!isOpen(), true));
+  if (phoneBtn) phoneBtn.addEventListener('click', () => setOpen(!isOpen(), true));
+  bar.addEventListener('click', (e) => {
+    const r = e.target.closest('.lrow');
+    if (!r || r.getAttribute('aria-disabled') === 'true') return;
+    const on = r.getAttribute('aria-checked') !== 'true';
+    for (const fn of fns) fn(r.dataset.layer, on, { only: e.altKey });
+  });
+  bar.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'mouse' || phoneQ.matches) return; clearTimeout(peekT); peekT = setTimeout(() => bar.classList.add('peek'), 160); });
+  bar.addEventListener('pointerleave', () => { clearTimeout(peekT); peekT = setTimeout(() => bar.classList.remove('peek'), 240); });
+  bar.addEventListener('focusin', (e) => { if (!phoneQ.matches && e.target.matches(':focus-visible')) bar.classList.add('peek'); });
+  bar.addEventListener('focusout', (e) => { if (!bar.contains(e.relatedTarget)) bar.classList.remove('peek'); });
+  bar.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (isOpen() || bar.classList.contains('peek'))) { e.stopPropagation(); bar.classList.remove('peek'); setOpen(false, true); } });
+  document.addEventListener('pointerdown', (e) => { if (isOpen() && !bar.contains(e.target) && !(phoneBtn && phoneBtn.contains(e.target))) setOpen(false); });
+  new ResizeObserver(fit).observe(wrap);
+  phoneQ.addEventListener('change', () => { setOpen(false); fit(); });
+  onModeReady((mm) => {
+    if (mm !== m || phoneQ.matches) return;
+    let seen = true;
+    try { seen = localStorage.getItem(seenKey) === '1'; localStorage.setItem(seenKey, '1'); } catch (e) { seen = true; }
+    if (seen) return;
+    setOpen(true);
+    foldT = setTimeout(() => setOpen(false), 8000);
+  });
+  s.layers = {
+    rows, fit, open: setOpen, toggle: () => setOpen(!isOpen(), true),
+    on: (fn) => { fns.push(fn); },
+    get: (id) => { const r = rows.find((x) => x.dataset.layer === id); return !!r && r.getAttribute('aria-checked') === 'true'; },
+    set: (id, st) => {
+      const r = rows.find((x) => x.dataset.layer === id);
+      if (!r) return;
+      if (st.on != null) r.setAttribute('aria-checked', String(!!st.on));
+      if (st.off != null) r.setAttribute('aria-disabled', String(!!st.off));
+      if (st.src != null) { const sm = r.querySelector('.lsrc'); if (sm.textContent !== st.src) sm.textContent = st.src; }
+      const name = r.querySelector('b').textContent.trim(), src = r.querySelector('.lsrc').textContent;
+      r.title = src ? `${name} · ${src}` : name;
+      const ex = bar.querySelector(`.lextra[data-for="${id}"]`);
+      if (ex) ex.hidden = r.getAttribute('aria-checked') !== 'true' || r.getAttribute('aria-disabled') === 'true';
+      count();
+    },
+  };
+  rows.forEach((r) => { r.title = r.querySelector('b').textContent.trim(); });
+  count(); fit();
+}
+export const layerBar = (m) => (scenes[m] ? scenes[m].layers : null);
+function toggleLayers() { const s = scenes[body.dataset.mode]; if (!s || !s.layers) return false; s.layers.toggle(); return true; }
 
 export const sceneOf = (m) => scenes[m];
 watchSegments(document.body);
@@ -754,11 +845,13 @@ function toggleView() {
 }
 function toggleZen() { return body.classList.contains('story') ? false : (setZen(), true); }
 onKey('i', toggleInstruments);
+onKey('y', toggleLayers);
 onKey('v', toggleView);
 shell.keyHelp = shell.keyHelp || [];
 shell.keyHelp.push(
-  { keys: ['V'], label: 'Views and filters', kw: 'view menu presets filters show size tools', run: toggleView },
-  { keys: ['I'], label: 'Instruments drawer', kw: 'instruments charts drawer census orbits meters space weather', run: toggleInstruments },
+  { keys: ['V'], label: 'Guided views', kw: 'view menu presets filters size tools', run: toggleView },
+  { keys: ['Y'], label: 'Layers: what is drawn on the map', kw: 'layers show hide filter switch toggle legend key families', run: toggleLayers },
+  { keys: ['I'], label: 'Charts drawer', kw: 'instruments charts drawer census orbits meters space weather', run: toggleInstruments },
   { keys: ['H'], label: 'Hide or show the controls', kw: 'zen hide chrome calm contemplate', run: toggleZen },
 );
 
