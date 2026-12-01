@@ -15,7 +15,7 @@ const DEG = Math.PI / 180;
 const GAL = [[-0.0548755604, 0.4941094279, -0.867666149], [-0.8734370902, -0.44482963, -0.1980763734], [-0.4838350155, 0.7469822445, 0.4559837762]];
 function gal2eq(l, b) {
   const g = [Math.cos(b * DEG) * Math.cos(l * DEG), Math.cos(b * DEG) * Math.sin(l * DEG), Math.sin(b * DEG)];
-  const e = [0, 1, 2].map((i) => GAL[0][i] * g[0] + GAL[1][i] * g[1] + GAL[2][i] * g[2]);
+  const e = [0, 1, 2].map((i) => GAL[i][0] * g[0] + GAL[i][1] * g[1] + GAL[i][2] * g[2]);
   return [((Math.atan2(e[1], e[0]) / DEG) + 360) % 360, Math.asin(Math.max(-1, Math.min(1, e[2]))) / DEG];
 }
 function decodeClusters(c) {

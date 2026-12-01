@@ -1784,7 +1784,7 @@ function renderCardInner() {
       <div><dt>H, absolute mag</dt><dd>${Hr}</dd></div>
       <div><dt>Detections</dt><dd>${o.det.length} <small>on ${o.nn} nights</small></dd></div>
       <div><dt>Seen</dt><dd>${fmtShort(Math.min(...t))} – ${fmtShort(Math.max(...t))}</dd></div>
-      <div><dt title="From H with albedo ${albedoOf(o.cls)}; real size can differ by about 2×">Diameter, est.</dt><dd>${o.D ? (o.D >= 10 ? o.D.toFixed(0) : o.D.toFixed(1)) + ' <small>km, p = ' + albedoOf(o.cls) + '</small>' : '—'}</dd></div>
+      <div><dt title="From H with albedo ${albedoOf(o.cls)}; real size can differ by about 2×">Diameter, est.</dt><dd>${o.D ? (o.D < 1 ? Math.round(o.D * 1000) + ' <small>m' : (o.D >= 10 ? o.D.toFixed(0) : o.D.toFixed(1)) + ' <small>km') + ', p = ' + albedoOf(o.cls) + '</small>' : '—'}</dd></div>
     </dl>
     ${col ? `<p class="cap">Same-night colour: ${col} (Sun: g−r 0.44, r−i 0.11, i−z 0.03).</p>` : ''}
     <h4>Brightness against phase angle</h4>
