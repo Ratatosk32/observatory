@@ -229,8 +229,51 @@ function makeSprites() {
 const view = { k: 1, px: 0, py: 0 };
 const KMAX = 40;
 const phoneQ = matchMedia('(max-width: 699.98px)');
-const HUD_BAND = 96, FOOT_BAND = 48, LAYER_STRIP = 52, HUD_ROW = 46, CAPTION_BAND = 28, BANDED_MIN_H = 480;
+const shortQ = matchMedia('(min-width: 700px) and (max-height: 520px)');
+const HUD_BAND = 96, FOOT_BAND = 48, LAYER_STRIP = 52, HUD_ROW = 46, CAPTION_BAND = 28, BANDED_MIN_H = 480, SHORT_EDGE = 4;
+const CAPTION_PROBE = ['8,888 sample alerts in the last 4 nights', '88,888 objects seen so far'];
+function shortRects(s) {
+  const key = `${s.w}x${s.h}`;
+  if (s.__shortKey === key) return s.__short;
+  const wrap = s.cv.parentElement, cr = s.cv.getBoundingClientRect(), shown = (e) => !!e && e.getClientRects().length > 0;
+  let top = 0;
+  for (const e of wrap.querySelectorAll('.hud-l, .hud-r')) {
+    if (!shown(e)) continue;
+    const b = e.getBoundingClientRect();
+    if (b.bottom > cr.top && b.top < cr.top + 80) top = Math.max(top, b.bottom - cr.top);
+  }
+  const tools = wrap.querySelector(':scope > .ltools'), bar = tools && tools.querySelector('.lbar'), head = bar && bar.querySelector('.lhead'), lic = head && head.querySelector('.lic');
+  const zoom = tools && tools.querySelector('.lzoom'), sw = wrap.querySelector(':scope > .proj-switch');
+  let headBox = null, zoomW = 0;
+  if (shown(tools) && shown(lic)) {
+    const tb = tools.getBoundingClientRect(), pad = bar.offsetWidth - head.offsetWidth, right = tb.right - cr.left, y = tb.top - cr.top;
+    headBox = [right - lic.offsetWidth - pad, y, right, y + Math.max(lic.offsetHeight + pad, shown(zoom) ? zoom.offsetHeight : 0)];
+    const reset = zoom && zoom.querySelector('#zoomReset'), resetW = shown(reset) ? reset.offsetWidth + (parseFloat(getComputedStyle(zoom).columnGap) || 0) : 0;
+    if (shown(zoom)) zoomW = zoom.offsetWidth - resetW + (parseFloat(getComputedStyle(tools).columnGap) || 0);
+  }
+  const pb = shown(sw) ? sw.getBoundingClientRect() : null;
+  const rects = { top, head: headBox, tools: headBox && [headBox[0] - zoomW, headBox[1], headBox[2], headBox[3]], swRight: pb && pb.bottom > cr.bottom - 90 ? pb.right - cr.left : 0 };
+  if (!zoom || shown(zoom)) { s.__short = rects; s.__shortKey = key; }
+  return rects;
+}
+function shortFrame(s) {
+  const r = shortRects(s), E = SHORT_EDGE, y0 = r.top + E, y1 = s.h - E, t = r.tools;
+  const fit = (x0, ya, x1, yb) => ({ sc: Math.max(1, Math.min((x1 - x0) / (4 * Math.SQRT2), (yb - ya) / (2 * Math.SQRT2))), cx: (x0 + x1) / 2, cy: (ya + yb) / 2 });
+  if (!t || t[1] >= y1 || t[3] <= y0) return fit(E, y0, s.w - E, y1);
+  const beside = fit(E, y0, t[0] - E, y1), below = fit(E, Math.max(y0, t[3] + E), s.w - E, y1);
+  return beside.sc >= below.sc ? beside : below;
+}
+function captionSlot(s) {
+  if (s.w < 600) return null;
+  if (!shortQ.matches || s.cv.id !== 'sky') return { x: 16, y: s.h - 12, align: 'left', stacked: false, w: 0 };
+  const r = shortRects(s), b = baseFrame(s), g = s.ctx, x = s.w - 12, y = s.h - (tonightOn() ? 28 : 12);
+  g.font = K.font('micro');
+  const w = Math.max(...CAPTION_PROBE.map((l) => g.measureText(l).width));
+  if (x - w < Math.max(b.cx + b.sc * 2 * Math.SQRT2, r.swRight) + 8 || (r.tools && y - 26 < r.tools[3] + 4)) return null;
+  return { x, y, align: 'right', stacked: true, w };
+}
 function baseFrame(s) {
+  if (shortQ.matches && s.cv.id === 'sky') return shortFrame(s);
   if (phoneQ.matches || s.cv.id !== 'sky') {
     const sc = Math.min(s.w / (4 * Math.SQRT2), s.h / (2 * Math.SQRT2)) * 0.97, half = sc * Math.SQRT2, slack = s.h - 2 * half;
     const top = phoneQ.matches ? Math.max(slack / 2, Math.min(HUD_BAND, slack - FOOT_BAND)) : slack / 2;
@@ -361,7 +404,7 @@ function bloomOf(src) {
   g.drawImage(tiny, 0, 0, w, h);
   return cv;
 }
-let lanGrid = null, lanCv = null, staticView = null, skyFade = null, fadeRaf = 0, skyLabels = null, skyBoxes = [], ribBoxes = [];
+let lanGrid = null, lanCv = null, staticView = null, skyFade = null, fadeRaf = 0, skyLabels = null, skyBoxes = [], capBoxes = [], ribBoxes = [];
 function hudSafe(s) {
   const cr = s.cv.getBoundingClientRect();
   if (!cr.width) return [];
@@ -372,6 +415,8 @@ function hudSafe(s) {
   });
   const tools = phone ? null : wrap.querySelector('.ltools');
   if (tools && tools.getClientRects().length) { const b = tools.getBoundingClientRect(); safe.push([s.w - LAYER_STRIP, b.top - cr.top - 4, s.w, b.bottom - cr.top + 4]); }
+  const slot = captionSlot(s);
+  if (slot && slot.stacked) safe.push([slot.x - slot.w - 4, slot.y - 28, slot.x + 4, slot.y + 6]);
   return safe;
 }
 let skyJob = null;
@@ -679,6 +724,19 @@ function zenith(t) {
 const LAN_DEC = -30.2446;
 const lan = { ra: null, v: 0, last: 0, raf: 0 };
 const wrap180 = (d) => ((d + 540) % 360) - 180;
+function drawCaption(g, s, parts) {
+  const slot = captionSlot(s);
+  capBoxes = [];
+  if (!slot) return;
+  const lines = slot.stacked ? parts : [parts.join(' · ')];
+  lines.forEach((line, k) => {
+    const y = slot.y - (lines.length - 1 - k) * 14;
+    text(g, line, slot.x, y, { size: 'micro', color: C().ink2, align: slot.align, halo: true });
+    const w = g.measureText(line).width, x0 = slot.align === 'right' ? slot.x - w : slot.x;
+    capBoxes.push([x0 - 1, y - 10, x0 + w + 1, y + 3, 'caption']);
+  });
+  g.textAlign = 'left';
+}
 function siteLabel(g, s) {
   text(g, `Your sky from ${tn.site().label}`, s.w - 10, s.h - 10, { size: 11, weight: 500, color: C().gold, align: 'right', halo: true });
 }
@@ -881,7 +939,7 @@ function drawSky(s) {
     g.globalAlpha = hooks.skyAlpha * fa; g.drawImage(skyLabels, dx, dy, s.w * r, s.h * r); g.globalAlpha = 1;
   }
   if (tonightOn()) siteLabel(g, s);
-  if (s.w >= 600) text(g, `${fmtN(i1 - i0)} sample alerts in the last ${K.reduceMotion ? 'night' : '4 nights'} · ${fmtN(Math.min(nNow, N))} objects seen so far`, 16, s.h - 12, { size: 'micro', color: C().ink2, halo: true });
+  drawCaption(g, s, [`${fmtN(i1 - i0)} sample alerts in the last ${K.reduceMotion ? 'night' : '4 nights'}`, `${fmtN(Math.min(nNow, N))} objects seen so far`]);
   for (const [i, col, w] of [[st.hover, C().ink, 1.5], [st.sel, C().hi, 2]]) {
     if (i < 0) continue;
     const x = qx[i], y = qy[i];
@@ -1507,7 +1565,8 @@ function stageInsets(s) {
   const hb = hud && hud.getBoundingClientRect(), pb = sw && sw.getBoundingClientRect();
   const top = hb && hb.height && hb.bottom > cr.top && hb.top < cr.top + 80 ? Math.ceil(hb.bottom - cr.top) + (phoneQ.matches ? 22 : 8) : 20;
   const bottom = pb && pb.height && pb.top < cr.bottom && pb.bottom > cr.bottom - 90 ? Math.ceil(cr.bottom - pb.top) + 6 : wide ? 38 : 8;
-  s.__inset = { top, bottom, left: 4, right: wide ? LAYER_STRIP : 6, noteRoom: pb && pb.width ? pb.left - cr.left - 16 : s.w - 24 - (wide ? LAYER_STRIP : 0) };
+  const head = shortQ.matches ? shortRects(s).head : null;
+  s.__inset = { top, bottom, left: 4, right: head ? Math.max(LAYER_STRIP, Math.ceil(s.w - head[0]) + SHORT_EDGE) : wide ? LAYER_STRIP : 6, noteRoom: pb && pb.width ? pb.left - cr.left - 16 : s.w - 24 - (wide ? LAYER_STRIP : 0) };
   s.__insetKey = key;
   return s.__inset;
 }
@@ -1536,7 +1595,10 @@ function projNote(g, s, ins, which) {
     : [`${fmtN(n)} of ${fmtN(all)} have a Gaia parallax better than 5σ;`, 'only they are on this diagram'];
   const room = ins.noteRoom;
   g.font = K.font(11, 400);
-  if (room >= Math.max(...lines.map((l) => g.measureText(l).width)) + 8) lines.forEach((l, k) => text(g, l, 12, s.h - ins.bottom + 16 + k * 14, { size: 11, color: C().ink2, halo: true }));
+  const brief = which === 'dist' ? [`${fmtN(n)} of ${fmtN(all)}`, 'have a distance'] : [`${fmtN(n)} of ${fmtN(all)} placed`, '(Gaia parallax ≥ 5σ)'];
+  const fits = (set) => room >= Math.max(...set.map((l) => g.measureText(l).width)) + 8;
+  const under = fits(lines) ? lines : shortQ.matches && fits(brief) ? brief : null;
+  if (under) under.forEach((l, k) => text(g, l, 12, s.h - ins.bottom + 16 + k * 14, { size: 11, color: C().ink2, halo: true }));
   else text(g, which === 'dist' ? lines[0] : `${fmtN(n)} of ${fmtN(all)} placed (Gaia parallax ≥ 5σ)`, 12, ins.top - 6, { size: 11, color: C().ink2, halo: true });
 }
 function drawProjView(s, which) {
@@ -2614,7 +2676,8 @@ function zoomAnim(l, b, k, ms = 1200, done) {
 }
 export const api = (K.ns.stars = { enter, leave, zoomTo, zoomAnim, resetView, hrZoomTo, hrView, eq2gal, hammer, hooks, loadTiles, setPlay, redraw, renderCard, applyFilter, humanName, hookOf, fmtPer, fmtAgo, fmtPc, fmtD, nameOf, catOf, famLabel,
   S, Ob, get N() { return N; }, get lanternRa() { return lan.ra; }, zenithRa: (t) => zenith(t).ra, GROUPS, FKEY, get grp() { return grp; }, get vis() { return vis; }, rebuildData, get gcol() { return gcol; }, get sprites() { return sprites; }, get view() { return view; }, get skyS() { return skyS; }, get ribS() { return ribS; }, get lanGrid() { return lanGrid; }, invalidateSky: () => { skyKey = ''; emberN = -1; }, get entered() { return entered; }, get state() { return st; }, select, setT, runPreset, perf, get projection() { return { cur: proj.cur, animating: !!proj.anim }; }, setProjection,
-  get labels() { return [{ el: $('#sky'), boxes: proj.cur === 'sky' && view.k <= 1.001 ? skyBoxes : [] }, { el: $('#ribbon'), boxes: ribBoxes }]; } });
+  get skyEllipse() { const b = baseFrame(skyS), a = b.sc * 2 * Math.SQRT2, h = b.sc * Math.SQRT2; return [b.cx - a, b.cy - h, b.cx + a, b.cy + h]; },
+  get labels() { return [{ el: $('#sky'), boxes: proj.cur === 'sky' && view.k <= 1.001 ? [...skyBoxes, ...capBoxes] : [] }, { el: $('#ribbon'), boxes: ribBoxes }]; } });
 
 const dataProvider = {
   title: 'Stars & beyond data', short: 'stars', noun: 'objects', unit: 'sample alerts', bundled: sync.BUNDLED,
