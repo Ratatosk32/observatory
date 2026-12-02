@@ -113,6 +113,7 @@ function panelView(svg, g) {
   });
   s += `<path class="ax" d="M${X} ${f1(y(0))}V${f1(y(U.cmbLt))}"/><path class="axc" d="M${X} ${f1(yf)}L${cmX} ${f1(yf - 10)}V${f1(y(U.cmbCm))}"/>`;
   for (const z of ZTICKS) s += `<path class="zh" d="M${X} ${f1(y(uLt(z)))}L${cmX} ${f1(Math.min(y(uCm(z)), yf - 10 * clamp((uCm(z) - U.fork) / 0.6, 0, 1)))}"/>`;
+  for (const z of [0.1, 0.5, 1090]) s += `<text class="zl" x="${X - 13}" y="${f1(y(uLt(z)) + 3.5)}">z ${z}</text>`;
   for (const [u, lab] of DECADES) s += `<path class="dt" d="M${X} ${f1(y(u))}h${u > U.fork ? 10 : 5}"/><text class="dc" x="${X + 13}" y="${f1(y(u) + 3.5)}">${lab}</text>`;
   FLOORS.forEach((f, i) => {
     const a = y(f.a), b = y(f.b);
@@ -598,4 +599,3 @@ export function initLadder({ onPick }) {
 
   return { select, mode, togglePeek, get state() { return S; } };
 }
-

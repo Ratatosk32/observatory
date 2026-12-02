@@ -398,6 +398,7 @@ export function wireScene(m, root) {
     const out = moving && v ? play(card, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(24px)' }], { exit: true, fill: 'forwards' }) : null;
     if (out) out.finished.then(() => { out.cancel(); apply(); if (document.activeElement === document.body || card.contains(document.activeElement)) tab.focus({ preventScroll: true }); }, apply);
     else apply();
+    if (moving) { const wrap = stage.querySelector('.map-wrap'), fade = () => play(wrap, [{ opacity: 0.3 }, { opacity: 1 }], { dur: DUR.quick }); if (out) out.finished.then(fade, fade); else fade(); }
     if (moving && !v) play(card, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { dur: DUR.gentle });
     if (!keep) return;
     try { if (v) localStorage.setItem(cardKey, '1'); else localStorage.removeItem(cardKey); } catch (e) { return; }
@@ -457,9 +458,15 @@ function wireLayerBar(m, s) {
     if (phoneBtn) { phoneBtn.querySelector('.hb-n').textContent = n; phoneBtn.setAttribute('aria-label', `Layers: ${t}`); }
   };
   const isOpen = () => bar.classList.contains('open');
-  const setOpen = (v, focus = false) => {
+  const setOpen = (v, focus = false, soft = false) => {
     if (v === isOpen()) return;
     clearTimeout(foldT);
+    if (!v && soft && !reduced && !phoneQ.matches && bar.animate) {
+      const texts = [...bar.querySelectorAll('.ltxt, .lnote')].filter((e) => e.getClientRects().length);
+      const runs = texts.map((e) => e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: DUR.gentle, easing: 'ease-in', fill: 'forwards' }));
+      const done = () => { runs.forEach((a) => a.cancel()); if (isOpen()) setOpen(false); };
+      if (runs.length) { runs[0].finished.then(done, done); return; }
+    }
     bar.classList.toggle('open', v);
     head.setAttribute('aria-expanded', String(v));
     if (phoneBtn) phoneBtn.setAttribute('aria-expanded', String(v));
@@ -488,7 +495,7 @@ function wireLayerBar(m, s) {
   bar.addEventListener('focusin', (e) => { if (!phoneQ.matches && e.target.matches(':focus-visible')) bar.classList.add('peek'); });
   bar.addEventListener('focusout', (e) => { if (!bar.contains(e.relatedTarget)) bar.classList.remove('peek'); });
   bar.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (isOpen() || bar.classList.contains('peek'))) { e.stopPropagation(); bar.classList.remove('peek'); setOpen(false, true); } });
-  document.addEventListener('pointerdown', (e) => { if (isOpen() && !bar.contains(e.target) && !(phoneBtn && phoneBtn.contains(e.target))) setOpen(false); });
+  document.addEventListener('pointerdown', (e) => { if (isOpen() && !bar.contains(e.target) && !(phoneBtn && phoneBtn.contains(e.target))) setOpen(false, false, true); });
   new ResizeObserver(fit).observe(wrap);
   phoneQ.addEventListener('change', () => { setOpen(false); fit(); });
   onModeReady((mm) => {
@@ -497,7 +504,7 @@ function wireLayerBar(m, s) {
     try { seen = localStorage.getItem(seenKey) === '1'; localStorage.setItem(seenKey, '1'); } catch (e) { seen = true; }
     if (seen) return;
     setOpen(true);
-    foldT = setTimeout(() => setOpen(false), 8000);
+    foldT = setTimeout(() => setOpen(false, false, true), 8000);
   });
   s.layers = {
     rows, fit, open: setOpen, toggle: () => setOpen(!isOpen(), true),

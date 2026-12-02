@@ -1334,6 +1334,12 @@ function layersUi() {
   }
   const lv = $('#eFlowLvl');
   if (lv) lv.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.lvl === flowLvl())));
+  const fs = $('#eFlowScale'), fl = flow.data && flow.data[flowLvl()];
+  if (fs) {
+    const top = Math.round(Math.max(15, (fl && fl.p99) || 20)), t = fs.querySelectorAll('.lticks span');
+    t[1].textContent = String(Math.round(top / 2)); t[2].textContent = `${top}+`;
+    fs.setAttribute('aria-label', `Wind speed scale: 0 to ${top} metres per second or more; brighter and faster streaks mean stronger wind`);
+  }
 }
 const layerMix = { aurora: 1, lightning: 1 };
 let mixRaf = 0;
@@ -1954,6 +1960,24 @@ function heroTick(ts) {
   heroAt = ts; heroT = t;
   rateS.draw(rateS);
 }
+const SEC_KEY = 'observatory.earth.sections';
+const secShut = (() => { try { return new Set(JSON.parse(localStorage.getItem(SEC_KEY) || '[]')); } catch { return new Set(); } })();
+const secId = (t) => (/storm/i.test(t) ? 'storms' : /meteor/i.test(t) ? 'meteors' : /ozone|weather/i.test(t) ? 'weather' : /watching/i.test(t) ? 'watch' : '');
+function sectionize(body) {
+  for (const h of [...body.querySelectorAll(':scope > h4')]) {
+    const id = secId(h.textContent);
+    if (!id) continue;
+    const d = document.createElement('details'), sm = document.createElement('summary');
+    d.className = 'csec'; d.dataset.sec = id; d.open = !secShut.has(id);
+    h.before(d);
+    sm.appendChild(h); d.appendChild(sm);
+    while (d.nextElementSibling && !d.nextElementSibling.matches('h4, .chead')) d.appendChild(d.nextElementSibling);
+    d.addEventListener('toggle', () => {
+      if (d.open) secShut.delete(id); else secShut.add(id);
+      try { localStorage.setItem(SEC_KEY, JSON.stringify([...secShut])); } catch {}
+    });
+  }
+}
 function renderCard() {
   K.pingLadder();
   rateS = null; heroT = -1;
@@ -1967,7 +1991,7 @@ function renderCard() {
   }
   const s = st.sel;
   body.innerHTML = !s ? cardRightNow() : s.type === 'storm' ? cardStorm(s.i) : s.type === 'place' ? cardPlace(s.lat, s.lon) : s.type === 'ozone' ? cardOzone() : s.type === 'cyclone' ? cardCyclone(s.key) : s.type === 'meteor' ? MET.cardHtml(s.k, { provMark, solarTime }) : cardAurora(s.hemi);
-  if (!s) tickCard(body); else cardShown.clear();
+  if (!s) { tickCard(body); sectionize(body); } else cardShown.clear();
   body.querySelectorAll('[data-storm]').forEach((b) => b.addEventListener('click', () => selectStorm(+b.dataset.storm)));
   body.querySelectorAll('[data-ozone]').forEach((b) => b.addEventListener('click', openOzone));
   body.querySelectorAll('[data-cyc]').forEach((b) => b.addEventListener('click', () => selectCyclone(b.dataset.cyc)));
@@ -2516,10 +2540,10 @@ function buildDom() {
         ] },
         { name: 'Stratosphere · 15 to 35 km', items: [{ id: 'ozone', name: 'Ozone hole', icon: 'ozone', color: '--ozone', prov: 'nightly' }] },
         { name: 'Weather · 0 to 18 km', items: [
-          { id: 'lightning', name: 'Lightning', icon: 'bolt', color: '--ember', prov: 'nightly' },
+          { id: 'lightning', name: 'Lightning', icon: 'bolt', color: '--ember', prov: 'nightly', extra: '<div class="lscale" role="img" aria-label="Haze scale: from 1 to 10,000 flashes an hour in a 1 degree cell"><span class="lramp haze"></span><span class="lticks"><span>1</span><span>100</span><span>10,000</span></span><small>haze: flashes an hour in a 1° cell</small></div>' },
           { id: 'cyclones', name: 'Cyclones', icon: 'cyclone', color: '--accent-soft', prov: 'live' },
           { id: 'clouds', name: 'Clouds', icon: 'cloud', color: '--ink', prov: 'live', on: false, dom: 'eClouds' },
-          { id: 'flow', name: 'Wind flow', icon: 'flow', color: '--wind', prov: 'model', on: false, extra: '<div class="seg sm" id="eFlowLvl" role="radiogroup" aria-label="Wind flow level"><button type="button" role="radio" data-lvl="sfc" title="10 m above the ground">Surface</button><button type="button" role="radio" data-lvl="jet" title="250 hPa, about 10 km up">Jet stream</button></div>' },
+          { id: 'flow', name: 'Wind flow', icon: 'flow', color: '--wind', prov: 'model', on: false, extra: '<div class="seg sm" id="eFlowLvl" role="radiogroup" aria-label="Wind flow level"><button type="button" role="radio" data-lvl="sfc" title="10 m above the ground">Surface</button><button type="button" role="radio" data-lvl="jet" title="250 hPa, about 10 km up">Jet stream</button></div><div class="lscale" id="eFlowScale" role="img"><span class="lramp flow"><i></i><i></i><i></i><i></i></span><span class="lticks"><span>0</span><span></span><span></span></span><small>wind speed, m/s: brighter and faster streaks</small></div>' },
           { id: 'winds', name: 'Ocean winds', icon: 'winds', color: '--wind', prov: 'nightly' },
         ] },
       ],

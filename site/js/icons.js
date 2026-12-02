@@ -30,7 +30,7 @@ export const PATHS = {
   shadow: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
   layers: '<path d="M12 4 3 9l9 5 9-5z"/><path d="M3 14l9 5 9-5"/>',
   meteor: '<path d="M20 4 9.2 14.8"/><path d="M14 4.5 8.5 10M19.5 10 14 15.5"/><circle cx="7" cy="17" r="2.6"/>',
-  cyclone: '<circle cx="12" cy="12" r="3.2"/><path d="M14.9 10.6C16.6 7.4 15 4.4 11.2 3.4M9.1 13.4C7.4 16.6 9 19.6 12.8 20.6"/>',
+  cyclone: '<circle cx="12" cy="12" r="3.1"/><path d="M15.1 12c0-4.3 1.9-6.8 5.4-8.2M8.9 12c0 4.3-1.9 6.8-5.4 8.2"/>',
   ozone: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.2 2.6"/><path d="M9.5 9.5c1.5-1.2 4-1 5 .6 1 1.7.3 3.6-1 4.6-1.4 1-3.6.8-4.6-.6-1-1.5-.7-3.5.6-4.6z"/>',
   winds: '<path d="M3 18.5c1.5-1.3 3-1.3 4.5 0s3 1.3 4.5 0 3-1.3 4.5 0 3 1.3 4.5 0"/><path d="M4.5 13h12M16.5 13l3.2-5.6M12.8 13l2.4-4.2M9.1 13l1.5-2.6"/>',
   flow: '<path d="M3 8h10a2.5 2.5 0 1 0-2.5-2.5"/><path d="M3 12h15a2.5 2.5 0 1 1-2.5 2.5"/><path d="M3 16h7a2.2 2.2 0 1 1-2.2 2.2"/>',
@@ -45,7 +45,7 @@ export const PATHS = {
   cluster: '<circle cx="12" cy="12" r="8.3"/><circle cx="10" cy="10.3" r="1.1" fill="currentColor" stroke="none"/><circle cx="14.2" cy="11.8" r="1.5" fill="currentColor" stroke="none"/><circle cx="11" cy="14.8" r="1" fill="currentColor" stroke="none"/>',
   bend: '<circle cx="12" cy="12" r="8.5"/><path d="M4.5 9.5c5 1.6 10 1.6 15 0M4.5 14.5c5-1.6 10-1.6 15 0M9.5 3.9c-1.6 5.4-1.6 10.8 0 16.2M14.5 3.9c1.6 5.4 1.6 10.8 0 16.2"/>',
   panel: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/>',
-  home: '<path d="M12 5v4M12 15v4M5 12h4M15 12h4"/><circle cx="12" cy="12" r="2"/>',
+  home: '<path d="M5 12a7 7 0 1 0 2.3-5.2"/><path d="M5 4.2v3.6h3.6"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5"/>',
 };
 
