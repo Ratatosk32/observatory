@@ -291,11 +291,29 @@ function lowerBound(arr, x) { let lo = 0, hi = arr.length; while (lo < hi) { con
 
 const T0 = dateMjd(2026, 0, 1), T1 = dateMjd(2027, 11, 31);
 const met = { on: false, k: -1, t0: 0, key: '', cv: null, drawn: 0, of: 0, list: null };
+const SWITCH_KEY = 'observatory.asteroids.switches';
+function readSwitches() {
+  const kept = { los: true, det: true, fam: Object.fromEntries(CLASS_ORDER.map((c) => [c, true])) };
+  try {
+    const v = JSON.parse(localStorage.getItem(SWITCH_KEY) || 'null');
+    if (v && typeof v === 'object') {
+      for (const id of ['los', 'det']) if (typeof v[id] === 'boolean') kept[id] = v[id];
+      for (const c of CLASS_ORDER) if (v.fam && typeof v.fam[c] === 'boolean') kept.fam[c] = v.fam[c];
+    }
+  } catch {}
+  return kept;
+}
+const kept = readSwitches();
 const state = {
   t: Math.floor(META.tmax) + 0.5, playing: false, speed: 15, viewR: 3.9, sel: null, hover: null,
   filter: null, pfilter: null, preset: 'all', yAxis: 'e', dLo: 0, dHi: 1000,
-  los: true, det: true, fam: Object.fromEntries(CLASS_ORDER.map((c) => [c, true])),
+  los: kept.los, det: kept.det, fam: { ...kept.fam },
 };
+function keepSwitches() {
+  kept.los = state.los; kept.det = state.det; kept.fam = { ...state.fam };
+  try { localStorage.setItem(SWITCH_KEY, JSON.stringify(kept)); } catch {}
+}
+function recallSwitches() { state.los = kept.los; state.det = kept.det; state.fam = { ...kept.fam }; }
 let vis = new Uint8Array(0), famVis = new Uint8Array(0), nightDetF = null, nVis = 0, nFam = 0, famSig = '';
 const famAll = () => CLASS_ORDER.every((c) => state.fam[c]);
 const famsOnly = (...cs) => { for (const c of CLASS_ORDER) state.fam[c] = !cs.length || cs.includes(c); };
@@ -368,6 +386,7 @@ function toggleShowAll() {
   SC.ripple(W, rp, N, showAll, performance.now(), mapS.w < 600);
   mapS.draw(mapS);
 }
+const GHOST_ALPHA = 0.18;
 let hazeCols = {};
 function hazeColors() {
   if (hazeCols.dark === C.dark) return hazeCols;
@@ -405,6 +424,18 @@ function drawHaze(g, s) {
   g.globalAlpha = C.dark ? 0.55 : 0.65;
   g.drawImage(hazeSoft, 0, 0, s.w, s.h);
   g.restore();
+}
+function drawGhosts(g) {
+  if (nFam === N) return;
+  const bins = binBy((k) => (famVis[k] ? -1 : 1), 2);
+  g.globalAlpha = GHOST_ALPHA;
+  for (let ci = 0; ci < CLASS_ORDER.length; ci++) {
+    const arr = bins[ci * 2 + 1]; if (!arr.length) continue;
+    g.fillStyle = C.cls[CLASS_ORDER[ci]]; g.beginPath();
+    for (const k of arr) g.rect(posX[k] - 1.4, posY[k] - 1.4, 2.8, 2.8);
+    g.fill();
+  }
+  g.globalAlpha = 1;
 }
 const glowBudget = () => (mapS.w < 600 ? 50 : 100) * Math.max(1, Math.pow(3.9 / state.viewR, 1.5));
 function drawFront(g, sc) {
@@ -946,16 +977,16 @@ function drawMap(s) {
   const moving = SC.stepWeights(W, performance.now());
   if (moving && !state.playing && !weightRaf) weightRaf = requestAnimationFrame(() => { weightRaf = 0; mapS.draw(mapS); });
   if (showcaseOn()) {
+    drawGhosts(g);
     drawHaze(g, s);
     drawArcs(g, sc, cx, cy);
     if (state.playing && !reduceMotion) drawTrails(g, s, sc, cx, cy);
     drawFront(g, sc);
   } else for (const c of CLASS_ORDER) {
-    if (!state.fam[c]) continue;
     g.fillStyle = C.cls[c];
     const big = c !== 'MBA';
     const r = big ? 2.6 : 1.6;
-    g.globalAlpha = filtered ? 0.18 : (big ? 1 : 0.85);
+    g.globalAlpha = filtered ? GHOST_ALPHA : (big ? 1 : 0.85);
     g.beginPath();
     for (let k = 0; k < N; k++) {
       const o = O[k];
@@ -1395,7 +1426,6 @@ function drawElem(s) {
   elPts = [];
   const val = (o) => yKey === 'e' ? o.e : o.inc;
   for (const c of CLASS_ORDER) {
-    if (!state.fam[c]) continue;
     g.fillStyle = C.cls[c];
     const r = c === 'MBA' ? 1.8 : 3;
     for (const pass of [0, 1]) {
@@ -1894,16 +1924,17 @@ function famChanged() {
   if (state.hover && !state.fam[state.hover.cls]) { setHover(null); hideTip(); }
   if (state.sel && !state.fam[state.sel.cls]) select(null); else { renderCard(); redrawAll(); }
 }
-function allFamilies() { famsOnly(); famChanged(); }
+function allFamilies() { famsOnly(); keepSwitches(); famChanged(); }
 function onLayer(id, want, only) {
   if (id === 'los' || id === 'det') {
     state[id] = want;
     if (id === 'det') clearPings();
-    syncBar(); mapS.draw(mapS);
+    keepSwitches(); syncBar(); mapS.draw(mapS);
     return;
   }
   if (!(id in state.fam)) return;
   if (only) { if (CLASS_ORDER.every((c) => state.fam[c] === (c === id))) famsOnly(); else famsOnly(id); } else state.fam[id] = want;
+  keepSwitches();
   famChanged();
 }
 bar.on((id, want, { only }) => onLayer(id, want, only));
@@ -1930,7 +1961,7 @@ function redrawAll() {
 }
 
 const PRESETS = [
-  { id: 'all', label: 'Whole sample', run: () => { state.pfilter = null; famsOnly(); state.los = true; state.det = true; select(null); flyZoom(3.9); } },
+  { id: 'all', label: 'Whole sample', run: () => { state.pfilter = null; recallSwitches(); select(null); flyZoom(3.9); } },
   { id: 'cz10', label: 'Follow 2026 CZ10', run: () => {
     state.pfilter = null; famsOnly(); const o = byName.get(norm('2026 CZ10'));
     select(o, { zoom: true }); state.t = Math.floor(Math.min(...o.det.map((d) => d[0] + MJD_OFF))) - 10; state.speed = 5; syncTime(); if (!reduceMotion) setPlaying(true);
@@ -1951,7 +1982,9 @@ function runPreset(id) {
   const p = PRESETS.find((x) => x.id === id);
   if (id !== 'met') metOff();
   markPreset(id);
-  p.run(); applyFilters(); syncBar(); legendMap(); renderCard(); redrawAll();
+  p.run();
+  if (id === 'all' && !famAll()) markPreset('fam');
+  applyFilters(); syncBar(); legendMap(); renderCard(); redrawAll();
 }
 for (const p of PRESETS) {
   const b = document.createElement('button');
@@ -2075,6 +2108,7 @@ export function start(params) {
   pill = SC.makePill($('#astTools'), { onToggle: toggleShowAll, onBack: () => (state.preset === 'fam' ? allFamilies() : runPreset('all')) });
   legendMap();
   sizeRange();
+  if (!famAll()) markPreset('fam');
   applyFilters();
   syncBar();
   renderCard();
