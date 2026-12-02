@@ -2014,6 +2014,7 @@ export const provider = {
 function legendMap() {
   const counts = META.classes;
   $('#astKey').innerHTML = `<span class="k"><span class="sw" style="background:${C.dark ? '#ffe4be' : '#8a3a14'};box-shadow:0 0 6px ${C.dark ? 'rgba(242,168,120,0.9)' : 'rgba(176,70,24,0.6)'}"></span>detected by Rubin within ±2 d</span><span class="k"><span class="sw sq" style="background:${C.gold};opacity:.45"></span>Rubin's lines of sight</span><span class="k"><span class="sw ring" style="border-color:${C.hi}"></span>selected</span><span class="k"><span class="sw ln" style="border-color:${C.cls.NEO}"></span>next 30 days of a close pass</span><span class="k"><span class="sw sq" style="background:${C.cls.MBA};opacity:.4"></span>soft haze: the rest of the sample</span>`;
+  $('#astKey').insertAdjacentHTML('beforeend', '<span class="k"><span class="sw" style="background:var(--ink);opacity:0.18"></span>faint: a family switched off in Layers</span>');
   $('#legend-el').innerHTML = CLASS_ORDER.filter((c) => counts[c]).map((c) => `<button type="button" class="chip k" data-cls="${c}" title="${CLASS[c].name}: ${CLASS[c].desc}. Click to show or hide, Alt-click to show only these." aria-pressed="${state.fam[c]}"><span class="sw" style="background:${C.cls[c]}"></span>${CLASS[c].short}</button>`).join('') +
     `<span class="k"><span class="sw ln" style="border-color:${C.gold}"></span>Jupiter resonance</span>`;
   $('#legend-el').querySelectorAll('[data-cls]').forEach((b) => b.addEventListener('click', (e) => onLayer(b.dataset.cls, !state.fam[b.dataset.cls], e.altKey)));
