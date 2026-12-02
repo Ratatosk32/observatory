@@ -188,7 +188,7 @@ let nuSt = null, nuCol = null;
 const view = { lat: (M.defaultView || [0, -60])[0], lon: (M.defaultView || [0, -60])[1], k: 1, tween: null };
 const phoneQ = matchMedia('(max-width: 699.98px)');
 const compactQ = matchMedia('(max-width: 699.98px), (min-width: 700px) and (max-height: 520px)');
-const HUD_BAND = 46;
+const HUD_BAND = 50;
 const box = { w: 0, h: 0, dpr: 1, R: 1, cx: 0, cy: 0, capR: 0, capN: [0, 0], capS: [0, 0], capK: 1.35, phone: false };
 const LIMB = 1.035, CAP_GAP = 12, CAP_K = 1.045;
 const capReach = (c, r) => (Math.hypot(box.cx - c[0], box.cy - c[1]) - r - CAP_GAP) / (LIMB * box.R);
@@ -253,7 +253,7 @@ function layout() {
   const cv = $('#earthGl'), r = cv.getBoundingClientRect();
   box.w = r.width; box.h = r.height;
   box.dpr = Math.min(window.devicePixelRatio || 1, r.width < 700 ? 1.5 : 2);
-  box.phone = box.w < 600 || box.w / Math.max(1, box.h) < 1.7;
+  box.phone = box.w < 600 || box.h < 420 || box.w / Math.max(1, box.h) < 1.7;
   const { w, h } = box;
   const strip = toolStrip();
   if (!box.phone) {
@@ -591,12 +591,12 @@ function pillText() {
   const phone = box.w < 600;
   const na = nuSt && NUm.alertOf(nuSt.i);
   if (na) { pill.set(phone ? na.name : `${na.name} · through the Earth · ${NUm.dayStr(na.tS)} ${NUm.hhmm(na.tS)} UTC`, phone ? '↑ Sky' : '↑ Back to the sky', 'back', true); return; }
-  if (!layerOn('lightning')) { pill.set('Lightning is off', 'Show', 'back', true); return; }
+  if (!layerOn('lightning')) { pill.set(phone ? '' : 'Lightning is off', phone ? 'Show lightning' : 'Show', 'back', true); return; }
   if (st.live) { pill.set(phone ? 'No lightning after the nightly update' : `No lightning after ${hhmm(T1)} UTC · it arrives with tonight's update`, '', 'live'); return; }
   const total = fmtM(M.flashes || 0);
   if (stats.level === 'L1' && stats.sub <= 1) pill.set(phone ? '1 in 8 stored, all drawn' : '1 in 8 stored, all drawn', 'Why?', 'why');
-  else if (stats.level === 'L1') pill.set(phone ? `1 in ${fmtN(stats.stride)} flashes` : `Drawing 1 in ${fmtN(stats.stride)} at this zoom`, 'Why?', 'why');
-  else pill.set(phone ? `1 in ${fmtN(stats.stride)} flashes` : `Drawing 1 in ${fmtN(stats.stride)} of ${total} flashes`, 'Why?', 'why');
+  else if (stats.level === 'L1') pill.set(phone ? `1 in ${fmtN(stats.stride)}` : `Drawing 1 in ${fmtN(stats.stride)} at this zoom`, 'Why?', 'why');
+  else pill.set(phone ? `1 in ${fmtN(stats.stride)}` : `Drawing 1 in ${fmtN(stats.stride)} of ${total} flashes`, 'Why?', 'why');
 }
 
 const active = [];

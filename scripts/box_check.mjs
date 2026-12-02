@@ -8,7 +8,7 @@ const CHROME = opt('chrome', process.env.CHROME_PATH || 'C:/Program Files/Google
 const MODULES = opt('modules', process.env.PUPPETEER_MODULES || '');
 const LIMIT = +opt('timeout', 300000);
 const MODES = opt('modes', 'stars,asteroids,dm,earth').split(',');
-const SIZES = opt('sizes', '360x780,390x844').split(',').map((s) => s.split('x').map(Number));
+const SIZES = opt('sizes', '360x780,390x844,412x915,430x932').split(',').map((s) => s.split('x').map(Number));
 const THEMES = opt('themes', 'dark').split(',');
 const TOL = +opt('tolerance', 1);
 const require = createRequire(MODULES ? MODULES.replace(/\/?$/, '/') : import.meta.url);
@@ -69,7 +69,7 @@ function collect(tol) {
       rg.selectNodeContents(n);
       const inCtl = !!e.closest(CTL);
       for (const q of rg.getClientRects()) {
-        if (!e.closest('.credit > span') && q.width > 2 && q.height > 2 && q.bottom > 0 && q.top < H && (q.right > clip.r + tol || q.left < clip.l - tol)) clipped.push(`"${n.nodeValue.trim().slice(0, 30)}" cut by ${Math.round(Math.max(q.right - clip.r, clip.l - q.left))} px`);
+        if (!e.closest('.credit > span, .pill-host .sc-txt') && q.width > 2 && q.height > 2 && q.bottom > 0 && q.top < H && (q.right > clip.r + tol || q.left < clip.l - tol)) clipped.push(`"${n.nodeValue.trim().slice(0, 30)}" cut by ${Math.round(Math.max(q.right - clip.r, clip.l - q.left))} px`);
         if (inCtl) continue;
         const r = cut(q, clip);
         if (!ok(r)) continue;
@@ -121,6 +121,37 @@ function collect(tol) {
   for (const b of boxes) if (b.kind === 'control' && b.layer !== 'pop' && b.el.closest('.seg, .proj-switch') && b.r.b - b.r.t < 40 - tol) narrow.push(`${b.name} ${Math.round(b.r.r - b.r.l)}×${Math.round(b.r.b - b.r.t)}`);
   const se = document.scrollingElement;
   return { hits, narrow, clipped, n: boxes.length, hscroll: se.scrollWidth > W + 1 };
+}
+
+function headerGrid(tol) {
+  const W = innerWidth, H0 = 44, EDGE = 12, PITCH = 50;
+  if (W >= 700) return [];
+  const m = document.body.dataset.mode, sc = document.querySelector(`.scene[data-floor="${m}"]`);
+  const vis = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const box = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, h: b.height, w: b.width, name: (e.getAttribute('aria-label') || e.textContent || e.className).trim().replace(/\s+/g, ' ').slice(0, 28) }; };
+  const pick = (root, sel) => [...root.querySelectorAll(sel)].filter(vis).map(box).sort((a, b) => a.l - b.l);
+  const rows = {
+    header: pick(document, '.top .brand h1, .top .right > .btn, .top .right > .slot > .btn'),
+    floors: pick(document, '.lad-group [role=radio]'),
+    tools: pick(sc, '.hud .hb-view, .hud .hud-r > .btn').concat(pick(sc, '.hud .pill-host .showcase').filter((p) => true)),
+  };
+  const out = [], near = (a, b) => Math.abs(a - b) <= tol;
+  const view = pick(sc, '.hud .hb-view')[0];
+  for (const [name, all] of Object.entries(rows)) {
+    if (!all.length) { out.push(`${name} row is empty`); continue; }
+    const row = name === 'tools' && view ? all.filter((b) => near(b.t, view.t)) : all;
+    for (const b of all) if (!near(b.h, H0)) out.push(`${name} row: "${b.name}" is ${Math.round(b.h * 10) / 10} px tall, not ${H0}`);
+    const left = Math.min(...row.map((b) => b.l)), right = Math.max(...row.map((b) => b.r));
+    if (!near(left, EDGE)) out.push(`${name} row starts at ${Math.round(left)} px, not ${EDGE}`);
+    if (!near(right, W - EDGE)) out.push(`${name} row ends ${Math.round(W - right)} px from the right edge, not ${EDGE}`);
+    const wide = row.filter((b) => b.w > H0 + tol), pivot = wide.length ? Math.max(...wide.map((b) => b.r)) : -1;
+    for (const b of row) {
+      if (b.w > H0 + tol) continue;
+      const k = b.l > pivot - tol ? (W - EDGE - b.r) / PITCH : (b.l - EDGE) / PITCH;
+      if (!near(k * PITCH, Math.round(k) * PITCH)) out.push(`${name} row: "${b.name}" is off the ${PITCH} px column grid`);
+    }
+  }
+  return out;
 }
 
 function popCheck(which) {
@@ -206,6 +237,7 @@ async function main() {
             await page.goto(`${BASE}?mode=${mode}&theme=${theme}&still`, { waitUntil: 'load', timeout: 60000 });
             await settle(page, mode);
             const res = await page.evaluate(collect, TOL);
+            const grid = turn ? [] : await page.evaluate(headerGrid, TOL);
             const pops = [];
             for (const [which, sel] of [['View', '.hb-view'], ['Info', '.hb-info']]) {
               const opened = await page.evaluate((m, s) => { const b = document.querySelector(`.scene[data-floor="${m}"] ${s}`); if (b) b.click(); return !!b; }, mode, sel);
@@ -217,7 +249,7 @@ async function main() {
               await new Promise((r) => setTimeout(r, 300));
             }
             const tag = `${mode} ${w}x${h} ${theme}`;
-            const fails = [...res.hits, ...res.narrow.map((x) => `control under 40 px: ${x}`), ...res.clipped.map((x) => `clipped text: ${x}`), ...pops, ...(res.hscroll ? ['horizontal scroll'] : [])];
+            const fails = [...grid, ...res.hits, ...res.narrow.map((x) => `control under 40 px: ${x}`), ...res.clipped.map((x) => `clipped text: ${x}`), ...pops, ...(res.hscroll ? ['horizontal scroll'] : [])];
             bad += fails.length;
             lines.push(`${fails.length ? 'FAIL' : 'ok  '} ${tag}: ${res.n} boxes${fails.length ? '' : ', no overlap'}`);
             for (const f of fails) lines.push(`       ${f}`);

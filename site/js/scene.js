@@ -409,6 +409,24 @@ export function wireScene(m, root) {
   fold(stored, false);
   s.sheet = makeSheet(s, card);
   wireLayerBar(m, s);
+  const hud = stage.querySelector('.hud'), host = hud.querySelector('.pill-host'), hudR = hud.querySelector('.hud-r');
+  if (host) {
+    const fitPill = () => {
+      if (!phoneQ.matches) { host.classList.remove('own'); host.style.removeProperty('--pill-w'); return; }
+      const free = Math.floor(hud.clientWidth - hudR.getBoundingClientRect().width - viewBtn.getBoundingClientRect().width - 14), txt0 = host.querySelector('.sc-txt'), box0 = host.querySelector('.showcase');
+      const nat = txt0 && box0 ? txt0.scrollWidth + box0.offsetWidth - txt0.clientWidth : 0, own = free < Math.max(96, nat * 0.92);
+      if (host.classList.contains('own') !== own) host.classList.toggle('own', own);
+      const w = `${Math.max(0, free)}px`;
+      if (host.style.getPropertyValue('--pill-w') !== w) host.style.setProperty('--pill-w', w);
+      const txt = host.querySelector('.sc-txt');
+      if (txt && txt.title !== txt.textContent) txt.title = txt.textContent;
+    };
+    const ro = new ResizeObserver(fitPill);
+    ro.observe(hud); ro.observe(viewBtn); ro.observe(hudR);
+    new MutationObserver(fitPill).observe(host, { childList: true, subtree: true, characterData: true });
+    phoneQ.addEventListener('change', fitPill);
+    fitPill();
+  }
   watchKicker(m, card);
   const v = stage.querySelector('.verdict');
   if (v) v.addEventListener('click', () => openInstrument(m, 0));
