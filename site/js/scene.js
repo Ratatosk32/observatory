@@ -462,6 +462,16 @@ function wireLayerBar(m, s) {
     if (phoneBtn) { phoneBtn.querySelector('.hb-n').textContent = n; phoneBtn.setAttribute('aria-label', `Layers: ${t}`); }
   };
   const isOpen = () => bar.classList.contains('open');
+  const srcOf = new Map(), stale = new Set();
+  const shown = () => bar.classList.contains('open') || bar.classList.contains('peek');
+  const flush = () => {
+    for (const r of stale) {
+      const src = srcOf.get(r) || '', name = r.querySelector('b').textContent.trim();
+      r.querySelector('.lsrc').textContent = src;
+      r.title = src ? `${name} · ${src}` : name;
+    }
+    stale.clear();
+  };
   const setOpen = (v, focus = false, soft = false) => {
     if (v === isOpen()) return;
     clearTimeout(foldT);
@@ -471,6 +481,7 @@ function wireLayerBar(m, s) {
       const done = () => { runs.forEach((a) => a.cancel()); if (isOpen()) setOpen(false); };
       if (runs.length) { runs[0].finished.then(done, done); return; }
     }
+    if (v) flush();
     bar.classList.toggle('open', v);
     head.setAttribute('aria-expanded', String(v));
     if (phoneBtn) phoneBtn.setAttribute('aria-expanded', String(v));
@@ -494,9 +505,9 @@ function wireLayerBar(m, s) {
     const on = r.getAttribute('aria-checked') !== 'true';
     for (const fn of fns) fn(r.dataset.layer, on, { only: e.altKey });
   });
-  bar.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'mouse' || phoneQ.matches) return; clearTimeout(peekT); peekT = setTimeout(() => bar.classList.add('peek'), 160); });
+  bar.addEventListener('pointerenter', (e) => { flush(); if (e.pointerType !== 'mouse' || phoneQ.matches) return; clearTimeout(peekT); peekT = setTimeout(() => bar.classList.add('peek'), 160); });
   bar.addEventListener('pointerleave', () => { clearTimeout(peekT); peekT = setTimeout(() => bar.classList.remove('peek'), 240); });
-  bar.addEventListener('focusin', (e) => { if (!phoneQ.matches && e.target.matches(':focus-visible')) bar.classList.add('peek'); });
+  bar.addEventListener('focusin', (e) => { flush(); if (!phoneQ.matches && e.target.matches(':focus-visible')) bar.classList.add('peek'); });
   bar.addEventListener('focusout', (e) => { if (!bar.contains(e.relatedTarget)) bar.classList.remove('peek'); });
   bar.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (isOpen() || bar.classList.contains('peek'))) { e.stopPropagation(); bar.classList.remove('peek'); setOpen(false, true); } });
   document.addEventListener('pointerdown', (e) => { if (isOpen() && !bar.contains(e.target) && !(phoneBtn && phoneBtn.contains(e.target))) setOpen(false, false, true); });
@@ -520,12 +531,7 @@ function wireLayerBar(m, s) {
       let flip = false;
       if (st.on != null && r.getAttribute('aria-checked') !== String(!!st.on)) { r.setAttribute('aria-checked', String(!!st.on)); flip = true; }
       if (st.off != null && r.getAttribute('aria-disabled') !== String(!!st.off)) { r.setAttribute('aria-disabled', String(!!st.off)); flip = true; }
-      if (st.src != null && r.dataset.src !== st.src) {
-        r.dataset.src = st.src;
-        r.querySelector('.lsrc').textContent = st.src;
-        const name = r.querySelector('b').textContent.trim();
-        r.title = st.src ? `${name} · ${st.src}` : name;
-      }
+      if (st.src != null && srcOf.get(r) !== st.src) { srcOf.set(r, st.src); stale.add(r); if (shown()) flush(); }
       if (!flip) return;
       const ex = bar.querySelector(`.lextra[data-for="${id}"]`);
       if (ex) ex.hidden = r.getAttribute('aria-checked') !== 'true' || r.getAttribute('aria-disabled') === 'true';
