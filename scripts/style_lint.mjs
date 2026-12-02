@@ -462,7 +462,7 @@ async function probe() {
             await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
             await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: w < 700, hasTouch: w < 700 });
             await page.goto(`${BASE}?mode=${mode}&theme=${theme}`, { waitUntil: 'load', timeout: 60000 });
-            await page.evaluate((t) => { try { localStorage.setItem('observatory-theme', t); } catch (e) { return; } }, theme);
+            await page.evaluate((t) => { try { localStorage.setItem('observatory-theme', t); for (const m of ['stars', 'asteroids', 'dm', 'earth']) localStorage.setItem(`observatory-layers-seen-${m}`, '1'); } catch (e) { return; } }, theme);
             await page.reload({ waitUntil: 'load', timeout: 60000 });
             await waitReady(page, mode);
             results[`${mode}@${w}-${theme}`] = await page.evaluate(probeInPage);

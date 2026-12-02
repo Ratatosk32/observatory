@@ -1653,3 +1653,27 @@ body.zen .ltools > *, .drawer-open > .map-wrap > .ltools > * { pointer-events: n
   .scene > .card.collapsed > :not(.phead):not(.grab) { display: block !important; }
   .scene > .card .pctl, .hud .hb-card { display: none; }
 }
+.ladder .zl { fill: var(--ink3); font-size: var(--t-micro); text-anchor: end; font-variant-numeric: tabular-nums; }
+.dock .q-chip { border-color: transparent; background: none; padding: 0 6px; color: var(--ink2); }
+.dock .q-chip:hover { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+@media (min-width: 1760px) {
+  .scene:not(:has(> .card.collapsed)) { grid-template-columns: minmax(0, 1fr) 384px; }
+}
+.lbar .lextra { flex-direction: column; align-items: flex-end; gap: 6px; }
+.lscale { display: grid; gap: 3px; width: 172px; }
+.lramp { display: block; height: 6px; border-radius: var(--r-full); }
+.lramp.haze { background: linear-gradient(90deg, color-mix(in srgb, var(--ember) 8%, transparent), var(--ember)); box-shadow: inset 0 0 0 1px var(--line-1); }
+.lramp.flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; align-items: center; }
+.lramp.flow i { height: 2px; border-radius: var(--r-full); background: var(--ink); opacity: 0.24; }
+.lramp.flow i:nth-child(2) { opacity: 0.31; }
+.lramp.flow i:nth-child(3) { opacity: 0.39; }
+.lramp.flow i:nth-child(4) { opacity: 0.46; }
+.lticks { display: flex; justify-content: space-between; font-size: var(--t-micro); line-height: 12px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.lscale small { font-size: var(--t-micro); line-height: 13px; color: var(--ink3); text-align: right; }
+.csec > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; list-style: none; border-radius: var(--r-1); }
+.csec > summary::-webkit-details-marker { display: none; }
+.csec > summary::after { content: ''; flex: none; width: 7px; height: 7px; margin-right: 4px; border-right: 1.5px solid var(--ink3); border-bottom: 1.5px solid var(--ink3); transform: rotate(-135deg); transition: transform var(--d-quick) var(--ease-out); }
+.csec:not([open]) > summary::after { transform: rotate(45deg); }
+.csec > summary:focus-visible { outline: 2px solid var(--gold-ink); outline-offset: 2px; }
+.csec > summary > h4 { flex: 1 1 auto; min-width: 0; }
+.csec > summary:hover > h4 { color: var(--ink); }
