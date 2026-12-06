@@ -47,7 +47,7 @@ OZ_QA = 50
 GFS = 'https://noaa-gfs-bdp-pds.s3.amazonaws.com/'
 GFS_LEVELS = {'10 m above ground': ('10_m_above_ground', 0.5), '250 mb': ('250_mb', 1.0)}
 GDACS = 'https://www.gdacs.org/gdacsapi/api/'
-IBTRACS = 'https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-stewardship-ibtracs/v04r01/access/csv/ibtracs.ACTIVE.list.v04r01.csv'
+IBTRACS = 'https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-stewardship-ibtracs/v04r01/access/csv/ibtracs.last3years.list.v04r01.csv'
 NHC = 'https://www.nhc.noaa.gov/'
 NHC_BTK = 'https://ftp.nhc.noaa.gov/atcf/btk/'
 JTWC_RSS = 'https://www.metoc.navy.mil/jtwc/rss/jtwc.rss'
@@ -990,7 +990,7 @@ def layer_cyclones(tol=0.15):
                 'forecast': 'model/forecast: the official forecast; the cone holds the centre about two times in three',
                 'wind': 'JTWC and NHC give 1-minute sustained winds; the RSMCs (Meteo-France La Reunion, BoM, Fiji, JMA, IMD) give 10-minute winds, about 7 to 12% lower; GDACS mixes them by source'},
         'live': {'gdacs': f'{GDACS}events/geteventlist/SEARCH?eventlist=TC&alertlevel=green;orange;red', 'jtwc': JTWC_RSS},
-        'credit': 'IBTrACS v04r01 ACTIVE (NOAA NCEI; Knapp et al. 2010); GDACS (European Commission JRC, UN OCHA, UNOSAT); NOAA National Hurricane Center; Joint Typhoon Warning Center',
+        'credit': 'IBTrACS v04r01 (NOAA NCEI; Knapp et al. 2010); GDACS (European Commission JRC, UN OCHA, UNOSAT); NOAA National Hurricane Center; Joint Typhoon Warning Center',
         'windRule': WIND_RULE,
         'trackEnc': '[time, lat, lon, wind kt as reported, pressure hPa, nature, 1-min wind kt, category, agency, averaging minutes, agency kt, reported or converted]',
     }

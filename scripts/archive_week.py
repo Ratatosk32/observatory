@@ -10,7 +10,7 @@ import sys
 
 VERSIONS = {'week': 1, 'delta': 1, 'events': 1, 'summary': 1}
 INDEX_VERSION = 1
-PARTS = ['health', 'dm', 'dmClassified', 'showcase', 'stars', 'asteroids', 'tonight', 'earth']
+PARTS = ['health', 'dm', 'dmClassified', 'showcase', 'stars', 'asteroids', 'tonight', 'earth', 'cyclones']
 DAY_FIELDS = ['date', 'night', 'silent', 'verdict', 'finkAlerts', 'objects', 'lensSigma', 'clusterSigma', 'clusterObserved', 'topStar', 'topScore', 'kpMax', 'windMax', 'bzMin', 'flashes', 'auroraMax']
 NIGHT_FIELDS = ['night', 'from', 'to', 'runs', 'silent', 'verdict', 'finkAlerts', 'objects', 'lensSigma', 'clusterSigma', 'topStar', 'topScore']
 METERS = {
@@ -277,10 +277,62 @@ def earth_events(prev, cur):
     return out
 
 
+def expected_parts(s):
+    listed = s.get('parts') if isinstance(s, dict) else None
+    return [k for k in PARTS if k in listed] if isinstance(listed, dict) else PARTS
+
+
+def current_cyclones(s):
+    return {str(e.get('gdacsId')): e for e in dig(s, 'cyclones', 'gdacs') or [] if isinstance(e, dict) and e.get('current')}
+
+
+def cyclone_events(prev, cur):
+    if dig(prev, 'cyclones') is None or dig(cur, 'cyclones') is None:
+        return None
+    a, b = current_cyclones(prev), current_cyclones(cur)
+    out = {}
+    began = [[b[k].get('name'), num(b[k].get('maxWindKmh')), b[k].get('lonlat')] for k in sorted(b) if k not in a]
+    ended = [[a[k].get('name'), num(a[k].get('maxWindKmh')), a[k].get('lonlat')] for k in sorted(a) if k not in b]
+    if began:
+        out['began'] = began
+    if ended:
+        out['ended'] = ended
+    return out or None
+
+
+def track_points(e):
+    pts = [p for seg in e.get('trackSegments') or [] if isinstance(seg, dict) and not seg.get('forecast') for p in seg.get('xy') or []]
+    ll = e.get('lonlat')
+    if isinstance(ll, list) and len(ll) == 2:
+        pts.append(ll)
+    return [p for p in pts if isinstance(p, list) and len(p) == 2 and num(p[1]) is not None]
+
+
+def cyclone_summary(snaps):
+    seen = {}
+    for s in snaps:
+        for e in dig(s, 'cyclones', 'gdacs') or []:
+            if not isinstance(e, dict) or e.get('gdacsId') is None:
+                continue
+            c = seen.setdefault(str(e['gdacsId']), {'gdacsId': e['gdacsId'], 'name': e.get('name'), 'source': e.get('source'), 'first': s.get('date'), 'peakKmh': None, 'peakCategory': None, 'latMin': None, 'latMax': None})
+            c['last'] = s.get('date')
+            c['name'] = e.get('name') or c['name']
+            w = num(e.get('maxWindKmh'))
+            if w is not None and (c['peakKmh'] is None or w > c['peakKmh']):
+                c['peakKmh'], c['peakCategory'] = w, e.get('category')
+            for _, lat in track_points(e):
+                c['latMin'] = lat if c['latMin'] is None else min(c['latMin'], lat)
+                c['latMax'] = lat if c['latMax'] is None else max(c['latMax'], lat)
+    out = sorted(seen.values(), key=lambda c: -(c['peakKmh'] or 0))
+    for c in out:
+        c['crossedEquator'] = c['latMin'] is not None and c['latMin'] < 0 < c['latMax']
+    return out
+
+
 def events(prev, cur):
     ev = {'verdict': verdict_of(cur)}
-    missing = [k for k in PARTS if cur.get(k) is None]
-    restored = [k for k in PARTS if prev is not None and prev.get(k) is None and cur.get(k) is not None]
+    missing = [k for k in expected_parts(cur) if cur.get(k) is None]
+    restored = [k for k in expected_parts(cur) if prev is not None and k in expected_parts(prev) and prev.get(k) is None and cur.get(k) is not None]
     if missing:
         ev['missing'] = missing
     if restored:
@@ -297,6 +349,9 @@ def events(prev, cur):
     if meters:
         ev['meters'] = meters
     ev.update(earth_events(prev, cur))
+    cyc = cyclone_events(prev, cur)
+    if cyc:
+        ev['cyclones'] = cyc
     return ev
 
 
@@ -398,6 +453,7 @@ def summary(snaps, flags, deltas):
             'bzMin': extreme(col['bzMin'], min),
             'reclassified': len(reclass),
             'reclassifications': reclass[:RECLASS_KEPT],
+            'cyclones': cyclone_summary(snaps),
         },
         'showcase': persistence(snaps, flags),
     }

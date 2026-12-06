@@ -34,8 +34,14 @@ def base_snapshot():
         BASE['health'].setdefault('fink', {'last': '20261115', 'night': [1, 1]})
         BASE['health'].setdefault('verdict', {'code': 'ok', 'level': 'ok'})
         BASE['stars'] = BASE.get('stars') or {'meta': {}, 'fields': [], 'objects': {f'1700{i:014d}': ['unk', 'Fink tag in_tns', None, None, None] for i in range(400)}}
+        BASE['cyclones'] = {'asOf': '2026-11-15T19:00Z', 'state': 'ok', 'feeds': {'gdacs': 'ok'}, 'active': {'gdacsCurrent': 1}, 'recent': [], 'gdacs': [cyclone(1, 'ONE', 120, [70.0, -3.0])], 'trackEnc': 'test'}
         BASE['showcase'] = BASE.get('showcase') or {m: {'n': 100, 'refNight': 61359.0, 'whyBits': None, 'top': [{'i': i, 'score': 90 - i % 50, 'id': f'{m}{i}'} for i in range(100)]} for m in ('stars', 'asteroids', 'dm')}
     return copy.deepcopy(BASE)
+
+
+def cyclone(gid, name, kmh, lonlat, track=(), forecast=(), current=True):
+    segs = [{'t': None, 'cls': 'TS', 'forecast': False, 'xy': [list(p) for p in track]}, {'t': None, 'cls': 'TS', 'forecast': True, 'xy': [list(p) for p in forecast]}]
+    return {'gdacsId': gid, 'episode': 1, 'name': name, 'current': current, 'maxWindKmh': kmh, 'lonlat': list(lonlat), 'source': 'JTWC', 'trackSegments': segs}
 
 
 def night_label(date):
@@ -254,6 +260,33 @@ class Week(unittest.TestCase):
         d5 = self.week['deltas'][4]['events']
         self.assertEqual(sorted(d5['restored']), ['showcase', 'stars'])
         self.assertIsNone(self.week['deltas'][5]['events']['verdict'])
+
+    def test_cyclones_begin_end_and_cross_the_equator(self):
+        a, b, c = base_snapshot(), base_snapshot(), base_snapshot()
+        a['date'], b['date'], c['date'] = '2026-12-10', '2026-12-11', '2026-12-12'
+        a['cyclones']['gdacs'] = [cyclone(1, 'ONE', 120, [76.0, -2.5], track=[(78.0, -4.0)], forecast=[(72.0, 3.0)])]
+        b['cyclones']['gdacs'] = [cyclone(1, 'ONE', 150, [73.5, 1.2], track=[(78.0, -4.0), (76.0, -2.5)]), cyclone(2, 'TWO', 80, [160.0, 12.0])]
+        c['cyclones']['gdacs'] = [cyclone(1, 'ONE', 90, [72.0, 3.0], current=False), cyclone(2, 'TWO', 95, [158.0, 13.0])]
+        ev = aw.events(a, b)['cyclones']
+        self.assertEqual(ev['began'], [['TWO', 80, [160.0, 12.0]]])
+        self.assertNotIn('ended', ev)
+        self.assertEqual(aw.events(b, c)['cyclones'], {'ended': [['ONE', 150, [73.5, 1.2]]]})
+        rows = {r['name']: r for r in aw.cyclone_summary([a, b, c])}
+        self.assertEqual(rows['ONE']['peakKmh'], 150)
+        self.assertEqual((rows['ONE']['latMin'], rows['ONE']['latMax']), (-4.0, 3.0))
+        self.assertTrue(rows['ONE']['crossedEquator'])
+        self.assertFalse(rows['TWO']['crossedEquator'])
+        self.assertEqual((rows['TWO']['first'], rows['TWO']['last']), ('2026-12-11', '2026-12-12'))
+
+    def test_parts_added_later_are_not_missing_in_older_snapshots(self):
+        old, new = base_snapshot(), base_snapshot()
+        old['parts'] = {k: v for k, v in old['parts'].items() if k != 'cyclones'}
+        old.pop('cyclones')
+        self.assertNotIn('missing', aw.events(None, old))
+        self.assertNotIn('restored', aw.events(old, new))
+        self.assertNotIn('cyclones', aw.events(old, new))
+        new['cyclones'] = None
+        self.assertEqual(aw.events(old, new)['missing'], ['cyclones'])
 
     def test_summary(self):
         s = self.week['summary']

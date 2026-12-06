@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DATA = os.path.join(ROOT, 'site', 'data')
 VERSION = 2
-PART_VERSIONS = {'health': 1, 'dm': 1, 'dmClassified': 1, 'showcase': 1, 'stars': 1, 'asteroids': 1, 'tonight': 1, 'earth': 1}
+PART_VERSIONS = {'health': 1, 'dm': 1, 'dmClassified': 1, 'showcase': 1, 'stars': 1, 'asteroids': 1, 'tonight': 1, 'earth': 1, 'cyclones': 1}
 
 
 def warn(msg):
@@ -121,6 +121,10 @@ def earth(e):
     }
 
 
+def cyclones(c):
+    return {k: c.get(k) for k in ('asOf', 'state', 'feeds', 'active', 'recent', 'gdacs', 'trackEnc')}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', required=True)
@@ -153,6 +157,7 @@ def main():
         'asteroids': part('asteroids meta', lambda: ast['meta']) if ast else None,
         'tonight': part('tonight.json', lambda: load('tonight.json')),
         'earth': part('earth', lambda: earth(load('earth.json'))),
+        'cyclones': part('cyclones', lambda: cyclones(load('atmos-cyclones.json'))),
     }
     os.makedirs(args.out, exist_ok=True)
     path = os.path.join(args.out, f"{snap['date']}.json.gz")
