@@ -1,8 +1,17 @@
-import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 
-const [siteDir = 'site', version = 'dev'] = process.argv.slice(2);
+const [siteDir = 'site', commit = 'dev'] = process.argv.slice(2);
+const filesUnder = (dir) => readdirSync(dir).sort().flatMap((name) => {
+  const path = join(dir, name);
+  return statSync(path).isDirectory() ? filesUnder(path) : [path];
+});
+const dataDir = join(siteDir, 'data');
+const dataDigest = existsSync(dataDir)
+  ? filesUnder(dataDir).reduce((h, path) => h.update(path.slice(dataDir.length)).update(createHash('sha256').update(readFileSync(path)).digest()), createHash('sha256')).digest('hex').slice(0, 8)
+  : 'nodata';
+const version = commit === 'dev' ? 'dev' : `${commit}-${dataDigest}`;
 const stamp = (url) => `${url}?v=${version}`;
 
 const rewrite = (file, pattern) => {

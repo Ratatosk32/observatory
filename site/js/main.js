@@ -94,7 +94,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 async function deployedBuild() {
   try {
     const page = await (await fetch('./', { cache: 'no-store' })).text();
-    return (/main\.js\?v=([a-f0-9]+)/.exec(page) || [])[1] || null;
+    return (/main\.js\?v=([\w-]+)/.exec(page) || [])[1] || null;
   } catch { return null; }
 }
 async function reloadIfNewBuild(m) {

@@ -1,7 +1,9 @@
 import argparse
+import base64
 import datetime
 import json
 import os
+import struct
 import urllib.parse
 import urllib.request
 
@@ -90,9 +92,10 @@ def site_newest():
     except Exception as e:
         warn(f'health: could not read asteroids.json ({e})')
     try:
-        sne = load('cmb.json')['sne']
-        k = sne['fields'].index('t')
-        out['dm'] = night_label(day_of_mjd(max(r[k] for r in sne['rows'])))
+        cmb = load('cmb.json')
+        raw = base64.b64decode(cmb['alerts']['data'])
+        newest = max(struct.unpack_from('<H', raw, i)[0] for i in range(4, len(raw), 6))
+        out['dm'] = night_label(day_of_mjd(float(cmb['meta']['mjdBase']) + newest / 100.0))
     except Exception as e:
         warn(f'health: could not read cmb.json ({e})')
     try:
